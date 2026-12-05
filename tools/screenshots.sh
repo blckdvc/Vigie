@@ -32,4 +32,5 @@ shot unavailable $'\tVigie$'    -selectedDrive demo5
 shot empty       $'\tVigie$'    -demoStage empty
 shot zoom        $'\tVigie$'    -selectedDrive demo2 -detailTab attributes -zoom 1.3
 shot settings    'Settings'     -selectedDrive demo1 -showSettings YES -keepAwake YES -keepAwakeChosen raid:DEMO0000RAID0001
+shot alerts      'Settings'     -selectedDrive demo1 -showSettings YES -mailAlerts YES -mailTo ops@wrenfield.example -mailFrom vigie@wrenfield.example -mailHost smtp.wrenfield.example -mailUser vigie@wrenfield.example
 shot about       'About'        -selectedDrive demo1 -showAbout YES

@@ -254,6 +254,7 @@ final class Store: ObservableObject {
         if Prefs.flag("notify", default: true) {
             for e in new where e.severity >= .warning { notify(e) }
         }
+        Mailer.send(alerts: new.filter { $0.severity >= .warning })
     }
 
     private func notify(_ e: JournalEvent) {
@@ -262,6 +263,18 @@ final class Store: ObservableObject {
         content.body = e.text
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: e.id.uuidString, content: content, trigger: nil))
+    }
+
+    /// A notification that says nothing is wrong, to check they come through.
+    func testNotification() {
+        guard !Prefs.demo else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+            let content = UNMutableNotificationContent()
+            content.title = "Vigie"
+            content.body = L("Ceci est un essai : les notifications de Vigie arrivent bien.")
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
     }
 
     private func loadJournal() {

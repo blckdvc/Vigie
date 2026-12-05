@@ -7,7 +7,7 @@ Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, 
 - **One glance is enough** — every drive gets a verdict (Good, Needs attention, Failing) and a health percentage, in the window and in the menu bar.
 - **Nothing to install besides the app** — NVMe and SATA drives are read through macOS's own IOKit interfaces, without root.
 - **It tells you what changed** — a log records every counter that got worse (reallocated sectors, pending sectors, media errors…), even if it happened while Vigie was closed.
-- **It warns you** — a notification as soon as a drive degrades, and the dot on the menu bar icon turns orange or red.
+- **It warns you** — a notification and, if you want, an e-mail as soon as a drive degrades, and the dot on the menu bar icon turns orange or red.
 - **RAID volumes too** — SoftRAID volumes, their member drives and their I/O errors, read from the driver built into macOS: SoftRAID itself does not have to be installed.
 - **Every attribute, readable** — the full SMART table with values, worst values, thresholds and decoded raw data, in English or French.
 - **Drives that stay awake while you work** — optionally keeps the drives you choose from spinning down as long as you are at the keyboard, so the Finder never waits for a sleeping disk.
@@ -81,10 +81,14 @@ When no drive is found, the window says so:
 
 - At each reading Vigie compares every drive with what it last saw of it, and records what got worse: a status change, or an increase of a watched counter.
 - The comparison also covers what happened while the app was not running: the reference state is kept on disk.
-- A notification is posted for anything at "Needs attention" level or worse.
+- A notification is posted for anything at "Needs attention" level or worse; the **Test** button of the settings posts one to check that they come through.
+- **E-mail alerts**, optional: give an SMTP server, a sender and one or several recipients in the settings, and Vigie sends one e-mail per reading for the same events. SSL/TLS, STARTTLS or no encryption; the password is kept in the keychain, and **Send a test e-mail** checks the whole chain. Gmail and iCloud need an app-specific password.
+- The e-mail is sent with the `curl` that ships with macOS; the password reaches it on its standard input, never on its command line.
 - The sidebar footer shows the number of drives, the number of logged events, the size of the log on disk (a single JSON file, a few kilobytes) and how long the last reading took.
 
 ![Vigie — the log of a hard drive whose reallocated sectors keep growing](docs/screenshot-log.png)
+
+![Vigie — the settings of e-mail alerts](docs/screenshot-alerts.png)
 
 ## Keeping drives awake
 
@@ -110,7 +114,8 @@ The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row he
 ## Settings
 
 - Reading interval: every 5, 15 or 30 minutes, every hour, every 6 hours, or on demand only. Drives are also read again when a volume is mounted or unmounted and when the Mac wakes.
-- Notifications on or off.
+- Notifications on or off, with a test button.
+- E-mail alerts: server, encryption, port, user name, password, sender, recipients.
 - Keep chosen drives from sleeping while the Mac is in use: which drives, and how often to read from them.
 - Start in the menu bar, without opening the window (macOS 15 and later): the app then uses about 30 MB instead of 50 until the window is first opened.
 - Complete RAID volumes with SoftRAID, when it is installed.
@@ -188,6 +193,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 | `Sources/Vigie/HealthRules.swift` | Attribute names, verdict, health percentage, reasons |
 | `Sources/Vigie/Raid.swift` | SoftRAID volumes: state, optional details from `softraidtool`, views |
 | `Sources/Vigie/KeepAwake.swift` | Periodic uncached reads that keep hard drives from spinning down |
+| `Sources/Vigie/Mailer.swift` | E-mail alerts through SMTP, password in the keychain |
 | `Sources/Vigie/Store.swift` | Periodic reading, log, notifications, text report, Sparkle |
 | `Sources/Vigie/ContentView.swift` | Main window: sidebar, header, tiles, log |
 | `Sources/Vigie/AttributeTable.swift` | Sortable attribute table with remembered column widths |

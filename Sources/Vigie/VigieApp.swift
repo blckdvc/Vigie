@@ -234,6 +234,28 @@ struct SettingsView: View {
     @AppStorage("keepAwake") private var keepAwake = false
     @AppStorage("keepAwakeSeconds") private var keepAwakeSeconds = 60
     @AppStorage("keepAwakeChosen") private var keepAwakeChosen = ""
+    @AppStorage("mailAlerts") private var mailAlerts = false
+    @AppStorage("mailTo") private var mailTo = ""
+    @AppStorage("mailFrom") private var mailFrom = ""
+    @AppStorage("mailHost") private var mailHost = ""
+    @AppStorage("mailPort") private var mailPort = 465
+    @AppStorage("mailSecurity") private var mailSecurity = "ssl"
+    @AppStorage("mailUser") private var mailUser = ""
+    @State private var mailPassword = Prefs.demo ? "demo-password" : Mailer.password
+    @State private var mailStatus = ""
+    @State private var mailSending = false
+
+    private func sendTestMail() {
+        guard !Prefs.demo else { return }
+        Mailer.password = mailPassword
+        mailSending = true
+        mailStatus = ""
+        Mailer.send(subject: L("Vigie — e-mail d'essai"),
+                    body: L("Ceci est un essai : les alertes de Vigie arriveront à cette adresse.")) { failure in
+            mailSending = false
+            mailStatus = failure.map { L("Échec : %@", $0) } ?? L("E-mail d'essai envoyé.")
+        }
+    }
 
     private func chosen(_ id: String) -> Binding<Bool> {
         Binding {
@@ -265,7 +287,11 @@ struct SettingsView: View {
             }
             .onChange(of: minutes) { store.schedule() }
 
-            Toggle(L("Prévenir par une notification quand un disque se dégrade"), isOn: $notify)
+            HStack {
+                Toggle(L("Prévenir par une notification quand un disque se dégrade"), isOn: $notify)
+                Button(L("Essayer")) { store.testNotification() }
+                    .disabled(!notify)
+            }
             Toggle(L("Ouvrir Vigie à l'ouverture de session"), isOn: $atLogin)
                 .onChange(of: atLogin) {
                     guard !Prefs.demo else { return }
@@ -314,6 +340,43 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            Section {
+                Toggle(L("Envoyer un e-mail quand un disque se dégrade"), isOn: $mailAlerts)
+                if mailAlerts {
+                    TextField(L("Destinataire"), text: $mailTo, prompt: Text(verbatim: "me@example.com"))
+                    TextField(L("Expéditeur"), text: $mailFrom, prompt: Text(verbatim: "vigie@example.com"))
+                    TextField(L("Serveur SMTP"), text: $mailHost, prompt: Text(verbatim: "smtp.example.com"))
+                    Picker(L("Chiffrement"), selection: $mailSecurity) {
+                        Text("SSL/TLS").tag("ssl")
+                        Text("STARTTLS").tag("starttls")
+                        Text(L("Aucun")).tag("none")
+                    }
+                    .onChange(of: mailSecurity) { mailPort = mailSecurity == "ssl" ? 465 : mailSecurity == "starttls" ? 587 : 25 }
+                    TextField(L("Port"), value: $mailPort, format: .number.grouping(.never))
+                    TextField(L("Identifiant"), text: $mailUser)
+                    SecureField(L("Mot de passe"), text: $mailPassword)
+                        .onSubmit { if !Prefs.demo { Mailer.password = mailPassword } }
+                    HStack {
+                        Button(L("Envoyer un e-mail d'essai")) { sendTestMail() }
+                            .disabled(mailSending || mailHost.isEmpty || mailTo.isEmpty || mailFrom.isEmpty)
+                        if mailSending { ProgressView().controlSize(.small) }
+                        Text(mailStatus)
+                            .font(z.font(11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                    }
+                }
+            } footer: {
+                Text(L("Un seul e-mail par relevé, pour ce qui passe à « À surveiller » ou pire. Le mot de passe est rangé dans le trousseau ; chez Gmail ou iCloud, il faut un mot de passe d'application."))
+                    .font(z.font(11))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onDisappear { if !Prefs.demo && mailAlerts { Mailer.password = mailPassword } }
 
             if #available(macOS 15, *) {
                 Section {
