@@ -173,5 +173,10 @@ struct Z {
 
 enum Prefs {
     static var demo: Bool { UserDefaults.standard.bool(forKey: "demoData") }
+    /// A switch of the settings. `bool(forKey:)` also understands a launch
+    /// argument such as `-useSoftRAID NO`, which arrives as text.
+    static func flag(_ key: String, default value: Bool) -> Bool {
+        UserDefaults.standard.object(forKey: key) == nil ? value : UserDefaults.standard.bool(forKey: key)
+    }
     static var demoStage: String { UserDefaults.standard.string(forKey: "demoStage") ?? "" }
 }

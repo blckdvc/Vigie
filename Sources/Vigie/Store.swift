@@ -75,7 +75,7 @@ final class Store: ObservableObject {
                 Task { @MainActor in self?.refreshSoon() }
             }
         }
-        if UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
+        if Prefs.flag("notify", default: true) {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
     }
@@ -194,7 +194,7 @@ final class Store: ObservableObject {
         }
         events.insert(contentsOf: new.reversed(), at: 0)
         saveJournal()
-        if UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
+        if Prefs.flag("notify", default: true) {
             for e in new where e.severity >= .warning { notify(e) }
         }
     }

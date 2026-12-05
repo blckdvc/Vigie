@@ -98,7 +98,7 @@ enum RaidReader {
     static var tool: String? { toolPaths.first { FileManager.default.isExecutableFile(atPath: $0) } }
 
     /// The option of the settings; on by default.
-    static var enabled: Bool { UserDefaults.standard.object(forKey: "useSoftRAID") as? Bool ?? true }
+    static var enabled: Bool { Prefs.flag("useSoftRAID", default: true) }
 
     static func readAll() -> (volumes: [RaidVolume], log: [RaidLogLine]) {
         var volumes = SmartReader.raidVolumes()
@@ -360,7 +360,7 @@ struct RaidDetail: View {
                     Tile(title: L("Entrées/sorties"), value: Fmt.compact(n), fraction: nil, color: .primary, z: z)
                 }
                 if raid.detailed {
-                    Tile(title: L("Dernière validation"), value: raid.neverValidated ? L("Jamais") : raid.lastValidated,
+                    Tile(title: L("Validation"), value: raid.neverValidated ? L("Jamais") : raid.lastValidated,
                          fraction: nil, color: .primary, z: z)
                 }
             }
