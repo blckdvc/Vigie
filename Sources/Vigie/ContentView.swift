@@ -36,7 +36,7 @@ struct ContentView: View {
             Divider()
             Group {
                 if let r = currentRaid {
-                    RaidDetail(raid: r, drives: store.drives, events: store.events.filter { $0.driveID == r.key },
+                    RaidDetail(raid: r, drives: store.drives, events: store.events.filter { $0.driveID == r.key }, log: store.raidLog,
                                tab: $tab, select: { selected = $0 })
                 } else if let d = current {
                     DriveDetail(drive: d, tab: $tab, events: store.events.filter { $0.driveID == d.id })

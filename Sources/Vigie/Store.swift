@@ -30,6 +30,8 @@ final class Store: ObservableObject {
 
     @Published var drives: [Drive] = []
     @Published var raids: [RaidVolume] = []
+    /// SoftRAID's own log, when the option to consult SoftRAID is on.
+    @Published var raidLog: [RaidLogLine] = []
     @Published var events: [JournalEvent] = []
     @Published var lastRefresh: Date?
     @Published var refreshing = false
@@ -57,6 +59,7 @@ final class Store: ObservableObject {
         if Prefs.demo {
             drives = Prefs.demoStage == "empty" ? [] : DemoData.drives
             raids = Prefs.demoStage == "empty" ? [] : DemoData.raids
+            raidLog = Prefs.demoStage == "empty" ? [] : DemoData.raidLog
             events = Prefs.demoStage == "empty" ? [] : DemoData.events
             journalBytes = Prefs.demoStage == "empty" ? 0 : 1_640
             lastRefresh = Date()
@@ -87,13 +90,14 @@ final class Store: ObservableObject {
             // The RAID tool is a separate process: let it run while the drives are read.
             let raidTask = Task.detached(priority: .utility) { RaidReader.readAll() }
             let read = SmartReader.readAll()
-            let volumes = await raidTask.value
+            let (volumes, log) = await raidTask.value
             let elapsed = Date().timeIntervalSince(start)
             await MainActor.run {
                 self.lastDuration = elapsed
                 self.drives = read
                 let resolved = self.resolve(volumes)
                 self.raids = resolved
+                self.raidLog = log
                 self.lastRefresh = Date()
                 self.refreshing = false
                 self.compare(read, resolved)

@@ -153,6 +153,9 @@ struct SettingsView: View {
     @AppStorage("notify") private var notify = true
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var confirmClear = false
+    @AppStorage("useSoftRAID") private var useSoftRAID = true
+
+    private var softraidInstalled: Bool { Prefs.demo || RaidReader.tool != nil }
 
     var body: some View {
         let z = Z(k: zoom)
@@ -177,6 +180,21 @@ struct SettingsView: View {
                         atLogin = SMAppService.mainApp.status == .enabled
                     }
                 }
+
+            Section {
+                Toggle(L("Compléter les volumes RAID avec SoftRAID"), isOn: $useSoftRAID)
+                    .disabled(!softraidInstalled)
+                    .onChange(of: useSoftRAID) { store.refresh() }
+            } footer: {
+                Text(softraidInstalled
+                     ? L("Ajoute l'état exact du volume, sa dernière validation, ses réglages, les compteurs de chaque disque membre et le journal de SoftRAID. Le relevé prend alors deux à trois secondes. Sans cette option, Vigie lit le pilote intégré à macOS.")
+                     : L("SoftRAID n'est pas installé sur ce Mac : Vigie lit le pilote intégré à macOS."))
+                    .font(z.font(11))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             LabeledContent(L("Journal")) {
                 HStack {

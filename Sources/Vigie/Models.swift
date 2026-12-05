@@ -141,6 +141,9 @@ enum Fmt {
 
     static func number(_ n: UInt64) -> String { n.formatted(.number) }
 
+    /// A large count in short form: 26.8 M.
+    static func compact(_ n: UInt64) -> String { n.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))) }
+
     static func hours(_ h: UInt64) -> String {
         if h < 48 { return L("%@ h", number(h)) }
         let days = Double(h) / 24

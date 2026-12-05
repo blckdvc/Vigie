@@ -58,13 +58,16 @@ When no drive is found, the window says so:
 - SoftRAID volumes appear in their own section above the drives: RAID level, capacity and number of member drives. Click the chevron to unfold the logical volumes the array holds.
 - The detail shows the state of the volume, free space, I/O errors and each member drive with its own SMART verdict; clicking a member opens it.
 - Vigie reads all of this from the SoftRAID driver that ships with macOS, through the I/O Registry: the SoftRAID application is not needed, and neither are administrator rights.
-- Without SoftRAID, a volume is reported as degraded when a member drive seen at an earlier reading is no longer part of it. When SoftRAID is installed, Vigie also asks its `softraidtool` for the exact state (rebuilding, out of sync…) and the date of the last validation; that command only reads.
+- Without SoftRAID, a volume is reported as degraded when a member drive seen at an earlier reading is no longer part of it.
+- **Optional, when SoftRAID is installed** (a switch in the settings, on by default): Vigie asks SoftRAID's `softraidtool` for what the driver does not publish — the exact state of the volume (rebuilding, out of sync…), the date of its last validation, its creation date, optimization and safeguard settings, the I/O and error counters SoftRAID keeps for each member drive, and SoftRAID's own log in a third tab. Only the tool's reading commands are used; a reading then takes two to three seconds instead of a fraction of a second.
 - A volume that leaves its normal state, or whose I/O error count grows, is logged, notified and reflected by the menu bar dot, like a drive.
 - Creating, validating, rebuilding or repairing a volume is still done from SoftRAID.
 
 ![Vigie — a SoftRAID mirror in its normal state, unfolded, with its member drives](docs/screenshot-raid.png)
 
 ![Vigie — the log of a RAID volume that has become degraded](docs/screenshot-raid-degraded.png)
+
+![Vigie — SoftRAID's own log for a degraded volume](docs/screenshot-raid-softraid.png)
 
 ## SMART attributes
 
@@ -97,6 +100,7 @@ The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row he
 
 - Reading interval: every 5, 15 or 30 minutes, every hour, every 6 hours, or on demand only. Drives are also read again when a volume is mounted or unmounted and when the Mac wakes.
 - Notifications on or off.
+- Complete RAID volumes with SoftRAID, when it is installed.
 - Open Vigie at login.
 - Clear the log.
 
@@ -139,7 +143,7 @@ open build/Vigie.app
 
 - Requires the Xcode command line tools. `build.sh` compiles for arm64 with Swift Package Manager, assembles `build/Vigie.app`, embeds Sparkle (thinned to arm64) and signs everything.
 - The signing identity is read from the `IDENTITE` environment variable, else from the first line of a local `.identite` file (ignored by git), else the app gets an ad hoc signature.
-- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-detailTab journal`, `-expandedDrives demo1,demo3`, `-demoStage empty` or `degraded`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
+- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-detailTab journal` or `softraid`, `-expandedDrives demo1,demo3`, `-demoStage empty` or `degraded`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
 - `tools/screenshots.sh` retakes every screenshot of this page from the demonstration mode; `tools/make-icon.sh` redraws the icon.
 
 ## Releasing

@@ -27,6 +27,7 @@ shot log         $'\tVigie$'    -selectedDrive demo3 -detailTab journal
 shot tree        $'\tVigie$'    -selectedDrive demo1 -detailTab attributes -expandedDrives demo1,demo3
 shot raid        $'\tVigie$'    -selectedDrive raid:DEMO0000RAID0001 -detailTab attributes -expandedDrives raid:DEMO0000RAID0001
 shot raid-degraded $'\tVigie$' -selectedDrive raid:DEMO0000RAID0001 -detailTab journal -demoStage degraded
+shot raid-softraid $'\tVigie$' -selectedDrive raid:DEMO0000RAID0001 -detailTab softraid -demoStage degraded
 shot unavailable $'\tVigie$'    -selectedDrive demo5
 shot empty       $'\tVigie$'    -demoStage empty
 shot zoom        $'\tVigie$'    -selectedDrive demo2 -detailTab attributes -zoom 1.3

@@ -92,7 +92,9 @@ enum DemoData {
         let degraded = Prefs.demoStage == "degraded"
         r.state = degraded ? "degraded" : "normal"
         r.ioErrors = degraded ? 3 : 0
-        r.members = [RaidMember(bsdName: "disk4", role: "data disk"), RaidMember(bsdName: "disk5", role: "data disk")]
+        r.members = [RaidMember(bsdName: "disk4", role: "primary disk", ios: 41_204_118, ioErrors: 0),
+                     RaidMember(bsdName: "disk5", role: "secondary disk", ios: 41_198_402, ioErrors: degraded ? 3 : 0)]
+        r.totalIOs = 82_402_520; r.optimizedFor = "Workstation"; r.safeguard = "enabled"
         r.detailed = true
         r.partitions = [
             Partition(bsdName: "disk9s1", name: L("Conteneur APFS"), kind: L("Conteneur APFS"), size: 8_001_563_222_016, mounted: false, level: 1),
@@ -100,6 +102,30 @@ enum DemoData {
             Partition(bsdName: "disk10s2", name: "Projects", kind: "APFS · Data", size: 8_001_563_222_016, mounted: true, level: 2),
         ]
         return [r]
+    }
+
+    /// SoftRAID's own log, invented.
+    static var raidLog: [RaidLogLine] {
+        let now = Date()
+        var lines: [(Double, String, String)] = [
+            (120, "Application", "The volume create command for the volume \"Archive\" (disk9) completed successfully."),
+            (120, "Driver", "The volume \"Archive\" (disk9) was mounted."),
+            (23.2, "Application", "The volume validate command for the volume \"Archive\" (disk9) was started."),
+            (23, "Application", "The volume validate command for the volume \"Archive\" (disk9) completed successfully. No errors were found."),
+            (6, "Driver", "SoftRAID driver loaded."),
+            (6, "Monitor", "Launching application: SoftRAID Monitor."),
+            (6, "Driver", "The volume \"Archive\" (disk9) was mounted."),
+        ]
+        if Prefs.demoStage == "degraded" {
+            lines += [
+                (0.05, "Driver", "A disk (disk5) for the volume \"Archive\" (disk9) encountered a read error. The volume is now out of sync."),
+                (0.04, "Driver", "3 I/O errors were recorded on disk5, a secondary disk of the volume \"Archive\" (disk9)."),
+                (0.04, "Monitor", "The volume \"Archive\" (disk9) is degraded and needs to be rebuilt."),
+            ]
+        }
+        return lines.enumerated().map { i, l in
+            RaidLogLine(id: i, date: now.addingTimeInterval(-l.0 * 86_400), source: l.1, text: l.2)
+        }.reversed()
     }
 
     private static func hdd(hours: UInt64, realloc: UInt64, pending: UInt64, temp: UInt64) -> [RawATA] {

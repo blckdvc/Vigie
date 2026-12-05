@@ -2,8 +2,26 @@ import Foundation
 import SwiftUI
 
 struct RaidMember: Hashable {
-    let bsdName: String
-    let role: String
+    var bsdName: String
+    var role = ""
+    /// SoftRAID's own counters for this disk, when its tool is consulted.
+    var ios: UInt64?
+    var ioErrors: UInt64?
+}
+
+/// One line of SoftRAID's own log.
+struct RaidLogLine: Identifiable, Hashable {
+    let id: Int
+    let date: Date?
+    let source: String
+    let text: String
+
+    /// A line worth a second look: an error, a failure, a degraded volume.
+    var alarming: Bool {
+        let t = text.lowercased()
+        if t.contains("successfully") || t.contains("no error") { return false }
+        return ["error", "fail", "degraded", "missing", "out of sync", "removed"].contains { t.contains($0) }
+    }
 }
 
 /// A SoftRAID volume, as the driver publishes it, completed by SoftRAID's own
@@ -22,6 +40,10 @@ struct RaidVolume: Identifiable {
     var created = ""
     var lastValidated = ""
     var ioErrors: UInt64 = 0
+    /// Told by SoftRAID's tool only.
+    var totalIOs: UInt64?
+    var optimizedFor = ""
+    var safeguard = ""
     var members: [RaidMember] = []
     /// What the volume holds, for the tree of the sidebar.
     var partitions: [Partition] = []
@@ -65,45 +87,113 @@ struct RaidVolume: Identifiable {
 }
 
 /// Reads SoftRAID volumes from the I/O Registry, which needs neither SoftRAID
-/// nor administrator rights. When SoftRAID is installed, its `softraidtool`
-/// adds what the driver does not publish: the exact state of the volume and
-/// the date of its last validation. Its `info` command changes nothing.
+/// nor administrator rights. As an option, when SoftRAID is installed, its
+/// `softraidtool` adds what the driver does not publish: the exact state of
+/// the volume, its last validation, its settings, the counters SoftRAID keeps
+/// for each member disk and SoftRAID's log. Only its reading commands are
+/// used (`info`, `showlog`); they need no administrator rights.
 enum RaidReader {
     static let toolPaths = ["/usr/local/bin/softraidtool", "/Library/Application Support/SoftRAID/SoftRAIDTool"]
 
-    static func readAll() -> [RaidVolume] {
+    static var tool: String? { toolPaths.first { FileManager.default.isExecutableFile(atPath: $0) } }
+
+    /// The option of the settings; on by default.
+    static var enabled: Bool { UserDefaults.standard.object(forKey: "useSoftRAID") as? Bool ?? true }
+
+    static func readAll() -> (volumes: [RaidVolume], log: [RaidLogLine]) {
         var volumes = SmartReader.raidVolumes()
-        guard !volumes.isEmpty else { return [] }
-        let described = fromTool()
+        guard !volumes.isEmpty, enabled, let tool else { return (volumes, []) }
+        let described = parse(run(tool, ["volume", "all", "info"]))
         for i in volumes.indices {
             guard let t = described.first(where: { $0.id == volumes[i].id || $0.bsdName == volumes[i].bsdName }),
                   !t.state.isEmpty else { continue }
             volumes[i].state = t.state
             volumes[i].created = t.created
             volumes[i].lastValidated = t.lastValidated
+            volumes[i].totalIOs = t.totalIOs
+            volumes[i].optimizedFor = t.optimizedFor
+            volumes[i].safeguard = t.safeguard
             volumes[i].ioErrors = max(volumes[i].ioErrors, t.ioErrors)
             volumes[i].detailed = true
             if volumes[i].free < 0 { volumes[i].free = t.free }
             if volumes[i].members.isEmpty { volumes[i].members = t.members }
+            for m in volumes[i].members.indices {
+                if let role = t.members.first(where: { $0.bsdName == volumes[i].members[m].bsdName })?.role {
+                    volumes[i].members[m].role = role
+                }
+            }
         }
-        return volumes
+        // SoftRAID's counters for each member disk, all disks asked at once.
+        let disks = Array(Set(volumes.filter(\.detailed).flatMap { $0.members.map(\.bsdName) }))
+        var counters = [String: (UInt64?, UInt64?)]()
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: disks.count) { i in
+            let found = diskCounters(run(tool, ["disk", disks[i], "info"]))
+            lock.lock(); counters[disks[i]] = found; lock.unlock()
+        }
+        for i in volumes.indices {
+            for m in volumes[i].members.indices {
+                guard let c = counters[volumes[i].members[m].bsdName] else { continue }
+                volumes[i].members[m].ios = c.0
+                volumes[i].members[m].ioErrors = c.1
+            }
+        }
+        return (volumes, parseLog(run(tool, ["showlog"])))
     }
 
-    private static func fromTool() -> [RaidVolume] {
-        // `-noRaidTool YES` shows what Vigie sees on a Mac without SoftRAID.
-        if UserDefaults.standard.bool(forKey: "noRaidTool") { return [] }
-        guard let tool = toolPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return [] }
+    private static func run(_ tool: String, _ arguments: [String]) -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = ["volume", "all", "info"]
+        process.arguments = arguments
         process.environment = ["LANG": "C", "LC_ALL": "C"]
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return [] }
+        do { try process.run() } catch { return "" }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return parse(String(decoding: data, as: UTF8.self))
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The tool pads some lines with backspaces and other control characters.
+    private static func lines(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map {
+            String(String.UnicodeScalarView($0.unicodeScalars.filter { $0.value >= 32 }))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
+    }
+
+    /// "Total I/Os" and "Total I/O Errors" of a `disk <name> info` answer.
+    static func diskCounters(_ text: String) -> (UInt64?, UInt64?) {
+        var ios: UInt64?, errors: UInt64?
+        for line in lines(text) {
+            if line.hasPrefix("Total I/Os:") { ios = UInt64(line.filter(\.isNumber)) }
+            if line.hasPrefix("Total I/O Errors:") { errors = UInt64(line.filter(\.isNumber)) }
+        }
+        return (ios, errors)
+    }
+
+    /// "2026.12.04 - 16:02:45 - SoftRAID Monitor: text", newest first, last 300 lines.
+    static func parseLog(_ text: String) -> [RaidLogLine] {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy.MM.dd HH:mm:ss"
+        var out: [RaidLogLine] = []
+        for (i, line) in lines(text).suffix(300).enumerated() {
+            let parts = line.components(separatedBy: " - ")
+            guard parts.count >= 3 else {
+                out.append(RaidLogLine(id: i, date: nil, source: "", text: line))
+                continue
+            }
+            var rest = parts[2...].joined(separator: " - ")
+            var source = ""
+            if let colon = rest.range(of: ": "), rest.hasPrefix("SoftRAID ") {
+                source = String(rest[rest.index(rest.startIndex, offsetBy: 9)..<colon.lowerBound])
+                rest = String(rest[colon.upperBound...])
+            }
+            out.append(RaidLogLine(id: i, date: format.date(from: parts[0] + " " + parts[1]), source: source, text: rest))
+        }
+        return out.reversed()
     }
 
     static func parse(_ text: String) -> [RaidVolume] {
@@ -117,11 +207,7 @@ enum RaidReader {
             current = nil; isSoftRAID = false; inMembers = false
         }
 
-        for raw in text.split(whereSeparator: \.isNewline) {
-            // The tool pads some lines with backspaces and other control characters.
-            let line = String(String.UnicodeScalarView(raw.unicodeScalars.filter { $0.value >= 32 }))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if line.isEmpty { continue }
+        for line in lines(text) {
             if line.hasPrefix("Info for \""), let end = line.lastIndex(of: "\"") {
                 close()
                 var v = RaidVolume(id: "")
@@ -155,6 +241,9 @@ enum RaidReader {
             case "Created": v.created = value
             case "Last Validated": v.lastValidated = value
             case "Volume state": v.state = value.lowercased()
+            case "Optimized for": v.optimizedFor = value
+            case "Volume Safeguard": v.safeguard = value
+            case "Total I/Os": v.totalIOs = UInt64(value.filter(\.isNumber))
             case "Total I/O Errors": v.ioErrors = UInt64(value.filter(\.isNumber)) ?? 0
             default: break
             }
@@ -223,6 +312,7 @@ struct RaidDetail: View {
     let raid: RaidVolume
     let drives: [Drive]
     let events: [JournalEvent]
+    let log: [RaidLogLine]
     @Binding var tab: String
     let select: (String) -> Void
     @AppStorage("zoom") private var zoom = 1.0
@@ -247,6 +337,12 @@ struct RaidDetail: View {
                         .font(z.font(12))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
+                    if !settingsLine.isEmpty {
+                        Text(settingsLine)
+                            .font(z.font(12))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
                 Spacer()
             }
@@ -260,6 +356,9 @@ struct RaidDetail: View {
                 }
                 Tile(title: L("Erreurs E/S"), value: Fmt.number(raid.ioErrors), fraction: nil,
                      color: raid.ioErrors > 0 ? .orange : .primary, z: z)
+                if let n = raid.totalIOs {
+                    Tile(title: L("Entrées/sorties"), value: Fmt.compact(n), fraction: nil, color: .primary, z: z)
+                }
                 if raid.detailed {
                     Tile(title: L("Dernière validation"), value: raid.neverValidated ? L("Jamais") : raid.lastValidated,
                          fraction: nil, color: .primary, z: z)
@@ -289,19 +388,59 @@ struct RaidDetail: View {
             Picker("", selection: $tab) {
                 Text(L("Disques (%d)", raid.members.count)).tag("attributes")
                 Text(L("Journal (%d)", events.count)).tag("journal")
+                if !log.isEmpty { Text(L("Journal SoftRAID")).tag("softraid") }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: z(300))
+            .frame(width: z(log.isEmpty ? 300 : 460))
             .controlSize(zoom > 1.25 ? .large : .regular)
 
             if tab == "journal" {
                 JournalList(events: events, z: z)
+            } else if tab == "softraid" && !log.isEmpty {
+                softraidLog
             } else {
                 members
             }
         }
         .padding(z(18))
+    }
+
+    /// What SoftRAID's tool adds about the volume itself.
+    private var settingsLine: String {
+        var parts: [String] = []
+        if !raid.created.isEmpty { parts.append(L("Créé : %@", raid.created)) }
+        if !raid.optimizedFor.isEmpty { parts.append(L("Optimisé pour : %@", raid.optimizedFor)) }
+        if !raid.safeguard.isEmpty {
+            parts.append(raid.safeguard.lowercased() == "enabled" ? L("Protection contre l'effacement activée") : L("Protection contre l'effacement désactivée"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var softraidLog: some View {
+        List(log) { line in
+            HStack(alignment: .firstTextBaseline, spacing: z(10)) {
+                Image(systemName: line.alarming ? "exclamationmark.triangle.fill" : "circle.fill")
+                    .foregroundStyle(line.alarming ? Color.orange : Color.secondary.opacity(0.4))
+                    .font(.system(size: z(line.alarming ? 12 : 6)))
+                    .frame(width: z(14))
+                VStack(alignment: .leading, spacing: z(1)) {
+                    Text(line.text)
+                        .font(z.font(12))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    Text([line.date?.formatted(date: .abbreviated, time: .standard) ?? "", line.source]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(z.mono(10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, z(1))
+        }
+        .listStyle(.inset(alternatesRowBackgrounds: true))
+        .clipShape(RoundedRectangle(cornerRadius: z(8)))
+        .overlay(RoundedRectangle(cornerRadius: z(8)).stroke(.separator))
     }
 
     private var members: some View {
@@ -314,6 +453,14 @@ struct RaidDetail: View {
                 Text(drive?.model ?? m.bsdName).font(z.font(13))
                 Text(m.bsdName).font(z.mono(12)).foregroundStyle(.secondary)
                 Spacer()
+                if let n = m.ios {
+                    Text(L("%@ E/S", Fmt.compact(n))).font(z.mono(12)).foregroundStyle(.secondary)
+                }
+                if let e = m.ioErrors {
+                    Text(L("%@ erreurs", Fmt.number(e))).font(z.mono(12))
+                        .foregroundStyle(e > 0 ? Color.orange : Color.secondary)
+                        .frame(width: z(80), alignment: .trailing)
+                }
                 if let t = drive?.temperature {
                     Text(Fmt.temperature(t)).font(z.mono(12)).foregroundStyle(.secondary)
                 }
