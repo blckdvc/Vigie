@@ -15,6 +15,8 @@ struct JournalEvent: Codable, Identifiable {
 private struct Baseline: Codable {
     var health: Health
     var counters: [String: UInt64]
+    /// RAID volumes only: the state last seen.
+    var state: String?
 }
 
 private struct JournalFile: Codable {
@@ -27,6 +29,7 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published var drives: [Drive] = []
+    @Published var raids: [RaidVolume] = []
     @Published var events: [JournalEvent] = []
     @Published var lastRefresh: Date?
     @Published var refreshing = false
@@ -45,14 +48,15 @@ final class Store: ObservableObject {
         return dir.appendingPathComponent("journal.json")
     }()
 
-    /// Worst state among the disks that report one.
+    /// Worst state among the disks and RAID volumes that report one.
     var worst: Health {
-        drives.map(\.health).filter { $0 != .unknown }.max() ?? .unknown
+        (drives.map(\.health) + raids.map(\.health)).filter { $0 != .unknown }.max() ?? .unknown
     }
 
     private init() {
         if Prefs.demo {
             drives = Prefs.demoStage == "empty" ? [] : DemoData.drives
+            raids = Prefs.demoStage == "empty" ? [] : DemoData.raids
             events = Prefs.demoStage == "empty" ? [] : DemoData.events
             journalBytes = Prefs.demoStage == "empty" ? 0 : 1_640
             lastRefresh = Date()
@@ -80,14 +84,18 @@ final class Store: ObservableObject {
         refreshing = true
         Task.detached(priority: .utility) {
             let start = Date()
+            // The RAID tool is a separate process: let it run while the drives are read.
+            let raidTask = Task.detached(priority: .utility) { RaidReader.readAll() }
             let read = SmartReader.readAll()
+            let volumes = await raidTask.value
             let elapsed = Date().timeIntervalSince(start)
             await MainActor.run {
                 self.lastDuration = elapsed
                 self.drives = read
+                self.raids = volumes
                 self.lastRefresh = Date()
                 self.refreshing = false
-                self.compare(read)
+                self.compare(read, volumes)
             }
         }
     }
@@ -117,8 +125,26 @@ final class Store: ObservableObject {
 
     /// Compares a reading with what was last seen of each disk — including
     /// before the app was quit — and records what got worse.
-    private func compare(_ read: [Drive]) {
+    private func compare(_ read: [Drive], _ volumes: [RaidVolume]) {
         var new: [JournalEvent] = []
+        for r in volumes where r.health != .unknown {
+            func add(_ text: String, _ severity: Health) {
+                new.append(JournalEvent(date: Date(), driveID: r.key, model: r.name, text: text, severity: severity))
+            }
+            if let b = baselines[r.key] {
+                if let old = b.state, old != r.state {
+                    var before = r
+                    before.state = old
+                    add(L("État : %@ → %@", before.stateLabel, r.stateLabel), r.health)
+                }
+                if let old = b.counters["io"], r.ioErrors > old {
+                    add(L("%@ : %@ → %@", L("Erreurs d'entrée/sortie"), Fmt.number(old), Fmt.number(r.ioErrors)), max(r.health, .warning))
+                }
+            } else {
+                add(L("Volume RAID détecté — état : %@", r.stateLabel), r.health)
+            }
+            baselines[r.key] = Baseline(health: r.health, counters: ["io": r.ioErrors], state: r.state)
+        }
         for d in read where d.kind != .none && d.readError == nil {
             func add(_ text: String, _ severity: Health) {
                 new.append(JournalEvent(date: Date(), driveID: d.id, model: d.model, text: text, severity: severity))

@@ -17,7 +17,6 @@
 "Attribut" = "Attribute";
 "Attributs (%d)" = "Attributes (%d)";
 "Aucun disque détecté" = "No drive detected";
-"Aucun événement pour ce disque." = "No event for this drive.";
 "Aucune" = "None";
 "Bon" = "Good";
 "À surveiller" = "Needs attention";
@@ -166,3 +165,38 @@
 "%d jours" = "%d days";
 "%@ ans" = "%@ years";
 "Relevé à %@ en %@ s" = "Read at %@ in %@ s";
+
+/* RAID volumes */
+"Normal" = "Normal";
+"Dégradé" = "Degraded";
+"Reconstruction en cours" = "Rebuilding";
+"Désynchronisé" = "Out of sync";
+"Le volume n'est plus dans son état normal : %@." = "The volume is no longer in its normal state: %@.";
+"Erreurs d'entrée/sortie" = "I/O Errors";
+"%d disques" = "%d drives";
+"Volume SoftRAID" = "SoftRAID volume";
+"Niveau" = "Level";
+"Espace libre" = "Free space";
+"Dernière validation" = "Last validated";
+"Jamais" = "Never";
+"Ce volume n'a jamais été validé. Une validation relit tout le volume et vérifie sa redondance ; elle se lance depuis SoftRAID." = "This volume has never been validated. A validation reads the whole volume and checks its redundancy; it is started from SoftRAID.";
+"Disques (%d)" = "Drives (%d)";
+"Afficher ce disque" = "Show this drive";
+"Aucun événement." = "No event.";
+"Volumes RAID" = "RAID volumes";
+"Volume RAID détecté — état : %@" = "RAID volume detected — status: %@";
+"Disques" = "Drives";
+
+/* Partitions */
+"Partition EFI" = "EFI partition";
+"Conteneur APFS" = "APFS container";
+"Démarrage du système (APFS)" = "System boot (APFS)";
+"Récupération (APFS)" = "Recovery (APFS)";
+"Volume APFS" = "APFS volume";
+"Données Windows (exFAT, NTFS, FAT)" = "Windows data (exFAT, NTFS, FAT)";
+"Volume RAID · %@" = "RAID volume · %@";
+"Aucune partition" = "No partition";
+"Volume monté" = "Mounted volume";
+"Non monté" = "Not mounted";
+"Masquer les partitions" = "Hide partitions";
+"Afficher les partitions" = "Show partitions";

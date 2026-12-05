@@ -13,6 +13,7 @@ enum SmartReader {
         var device: [String: Any] = [:]
         var proto: [String: Any] = [:]
         var volumes: [String] = []
+        var partitions: [Partition] = []
     }
 
     static func readAll() -> [Drive] {
@@ -65,6 +66,9 @@ enum SmartReader {
                 continue
             }
             c.volumes = volumes(under: media, mounted: mounted)
+            var tail: [Partition] = []
+            partitions(under: media, level: 1, depth: 0, mounted: mounted, into: &c.partitions, tail: &tail)
+            c.partitions += tail
             candidates.append(c)
         }
 
@@ -98,6 +102,7 @@ enum SmartReader {
         d.solidState = (c.device["Medium Type"] as? String) != "Rotational"
         d.rpm = (c.device["Rotation Rate"] as? NSNumber)?.intValue
         d.volumes = c.volumes
+        d.partitions = c.partitions
 
         switch c.kind {
         case .nvme:
@@ -248,5 +253,70 @@ enum SmartReader {
             IOObjectRelease(child)
         }
         return names
+    }
+
+    // MARK: Partitions
+
+    private static let contentNames: [String: String] = [
+        "C12A7328-F81F-11D2-BA4B-00A0C93EC93B": "Partition EFI",
+        "EFI": "Partition EFI",
+        "7C3457EF-0000-11AA-AA11-00306543ECAC": "Conteneur APFS",
+        "Apple_APFS": "Conteneur APFS",
+        "69646961-6700-11AA-AA11-00306543ECAC": "Démarrage du système (APFS)",
+        "Apple_APFS_ISC": "Démarrage du système (APFS)",
+        "52637672-7900-11AA-AA11-00306543ECAC": "Récupération (APFS)",
+        "Apple_APFS_Recovery": "Récupération (APFS)",
+        "41504653-0000-11AA-AA11-00306543ECAC": "Volume APFS",
+        "48465300-0000-11AA-AA11-00306543ECAC": "HFS+",
+        "Apple_HFS": "HFS+",
+        "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7": "Données Windows (exFAT, NTFS, FAT)",
+        "0FC63DAF-8483-4772-8E79-3D69D8477DE4": "Linux",
+        "B6FA30DA-92D2-4A9A-96F1-871EC6486200": "SoftRAID",
+        "2E313465-19B9-463F-8126-8A7993773801": "SoftRAID",
+        "FA709C7E-65B1-4593-BFD5-E71D61DE9B02": "SoftRAID",
+    ]
+
+    /// Walks the registry below a drive and lists its partitions, then the
+    /// volumes inside them. Volumes built across several drives (RAID) go to `tail`.
+    private static func partitions(under entry: io_registry_entry_t, level: Int, depth: Int, mounted: [String: String],
+                                   into out: inout [Partition], tail: inout [Partition]) {
+        guard depth < 12 else { return }
+        var it: io_iterator_t = 0
+        guard IORegistryEntryGetChildIterator(entry, "IOService", &it) == KERN_SUCCESS else { return }
+        defer { IOObjectRelease(it) }
+        while case let child = IOIteratorNext(it), child != 0 {
+            defer { IOObjectRelease(child) }
+            var next = level
+            if IOObjectConformsTo(child, "IOMedia") != 0, let bsd = prop(child, "BSD Name") as? String {
+                let cls = (IOObjectCopyClass(child)?.takeRetainedValue() as String?) ?? ""
+                if cls.contains("Snapshot") { continue }
+                let whole = (prop(child, "Whole") as? Bool) == true
+                // An APFS container's synthesized disk adds nothing: go straight to its volumes.
+                let transparent = whole && cls == "AppleAPFSMedia"
+                if !transparent && !out.contains(where: { $0.bsdName == bsd }) && !tail.contains(where: { $0.bsdName == bsd }) {
+                    let content = (prop(child, "Content") as? String) ?? ""
+                    var kind = contentNames[content].map { L($0) } ?? (content.count == 36 ? L("Inconnu") : content)
+                    if cls == "AppleAPFSVolume" {
+                        kind = "APFS"
+                        if let role = (prop(child, "Role") as? [String])?.first, role != "None" { kind += " · " + role }
+                    }
+                    var buf = [CChar](repeating: 0, count: 128)
+                    IORegistryEntryGetName(child, &buf)
+                    var name = String(cString: buf)
+                    if name.hasPrefix("Untitled") || name.isEmpty { name = kind }
+                    let size = (prop(child, "Size") as? NSNumber)?.int64Value ?? 0
+                    let p = Partition(bsdName: bsd, name: mounted[bsd] ?? name, kind: kind, size: size,
+                                      mounted: mounted[bsd] != nil, level: whole ? 1 : level)
+                    if whole {
+                        tail.append(Partition(bsdName: bsd, name: p.name, kind: L("Volume RAID · %@", kind), size: size,
+                                              mounted: p.mounted, level: 1))
+                    } else {
+                        out.append(p)
+                    }
+                    next = level + 1
+                }
+            }
+            partitions(under: child, level: next, depth: depth + 1, mounted: mounted, into: &out, tail: &tail)
+        }
     }
 }

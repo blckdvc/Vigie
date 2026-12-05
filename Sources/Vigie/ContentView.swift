@@ -8,11 +8,26 @@ struct ContentView: View {
     @AppStorage("zoom") private var zoom = 1.0
     @AppStorage("selectedDrive") private var selected = ""
     @AppStorage("detailTab") private var tab = "attributes"
+    /// Identifiers of the drives whose partitions are shown, separated by commas.
+    @AppStorage("expandedDrives") private var expandedList = ""
+
+    private var expanded: Set<String> { Set(expandedList.split(separator: ",").map(String.init)) }
+
+    private func toggle(_ id: String) {
+        var set = expanded
+        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        expandedList = set.sorted().joined(separator: ",")
+    }
 
     private var z: Z { Z(k: zoom) }
 
+    private var currentRaid: RaidVolume? {
+        store.raids.first { $0.key == selected }
+    }
+
     private var current: Drive? {
-        store.drives.first { $0.id == selected } ?? store.drives.first
+        if currentRaid != nil { return nil }
+        return store.drives.first { $0.id == selected } ?? store.drives.first
     }
 
     var body: some View {
@@ -20,7 +35,10 @@ struct ContentView: View {
             sidebar.frame(width: z(280))
             Divider()
             Group {
-                if let d = current {
+                if let r = currentRaid {
+                    RaidDetail(raid: r, drives: store.drives, events: store.events.filter { $0.driveID == r.key },
+                               tab: $tab, select: { selected = $0 })
+                } else if let d = current {
                     DriveDetail(drive: d, tab: $tab, events: store.events.filter { $0.driveID == d.id })
                 } else {
                     empty
@@ -90,10 +108,46 @@ struct ContentView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: z(2)) {
+                    if !store.raids.isEmpty {
+                        Text(L("Volumes RAID"))
+                            .font(z.font(11, .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, z(8))
+                            .padding(.top, z(2))
+                            .padding(.bottom, z(2))
+                        ForEach(store.raids) { r in
+                            RaidRow(raid: r, selected: r.key == selected, z: z)
+                                .contentShape(Rectangle())
+                                .onTapGesture { selected = r.key }
+                        }
+                    }
+                    if !store.drives.isEmpty {
+                        Text(L("Disques"))
+                            .font(z.font(11, .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, z(8))
+                            .padding(.top, store.raids.isEmpty ? z(2) : z(10))
+                            .padding(.bottom, z(2))
+                    }
                     ForEach(store.drives) { d in
-                        DriveRow(drive: d, selected: d.id == current?.id, z: z)
+                        let open = expanded.contains(d.id)
+                        DriveRow(drive: d, selected: d.id == current?.id, expanded: open, z: z) { toggle(d.id) }
                             .contentShape(Rectangle())
                             .onTapGesture { selected = d.id }
+                        if open {
+                            ForEach(d.partitions, id: \.self) { p in
+                                PartitionRow(partition: p, z: z)
+                            }
+                            if d.partitions.isEmpty {
+                                Text(L("Aucune partition"))
+                                    .font(z.font(11))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.leading, z(52))
+                            }
+                        }
                     }
                 }
                 .padding(z(8))
@@ -133,13 +187,58 @@ struct ContentView: View {
     }
 }
 
-struct DriveRow: View {
-    let drive: Drive
-    let selected: Bool
+/// A partition or volume, shown under its drive when the drive is unfolded.
+struct PartitionRow: View {
+    let partition: Partition
     let z: Z
 
     var body: some View {
-        HStack(spacing: z(9)) {
+        HStack(spacing: z(7)) {
+            Image(systemName: partition.level > 1 ? "cube" : "rectangle.split.3x1")
+                .font(.system(size: z(11)))
+                .foregroundStyle(.secondary)
+                .frame(width: z(16))
+            VStack(alignment: .leading, spacing: z(1)) {
+                Text(partition.name)
+                    .font(z.font(12, partition.mounted ? .medium : .regular))
+                    .foregroundStyle(partition.mounted ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text([partition.bsdName, partition.kind == partition.name ? "" : partition.kind, Fmt.capacity(partition.size)]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(z.mono(10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, z(30 + 16 * CGFloat(partition.level - 1)))
+        .padding(.trailing, z(8))
+        .padding(.vertical, z(2))
+        .help(partition.mounted ? L("Volume monté") : L("Non monté"))
+    }
+}
+
+struct DriveRow: View {
+    let drive: Drive
+    let selected: Bool
+    let expanded: Bool
+    let z: Z
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: z(6)) {
+            Button(action: toggle) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: z(9), weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .foregroundStyle(selected ? .white : .secondary)
+                    .frame(width: z(14), height: z(22))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? L("Masquer les partitions") : L("Afficher les partitions"))
             Image(systemName: drive.symbol)
                 .font(.system(size: z(20)))
                 .foregroundStyle(selected ? .white : .secondary)
@@ -160,7 +259,8 @@ struct DriveRow: View {
                 .foregroundStyle(selected ? .white : drive.health.color)
                 .help(drive.health.label)
         }
-        .padding(.horizontal, z(8))
+        .padding(.leading, z(3))
+        .padding(.trailing, z(8))
         .padding(.vertical, z(6))
         .foregroundStyle(selected ? .white : .primary)
         .background(RoundedRectangle(cornerRadius: z(7)).fill(selected ? Color.accentColor : .clear))
@@ -304,31 +404,7 @@ struct DriveDetail: View {
     }
 
     private var journal: some View {
-        Group {
-            if events.isEmpty {
-                Text(L("Aucun événement pour ce disque."))
-                    .font(z.font(13))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List(events) { e in
-                    HStack(spacing: z(10)) {
-                        Image(systemName: e.severity.symbol)
-                            .foregroundStyle(e.severity.color)
-                            .font(.system(size: z(13)))
-                        Text(e.text).font(z.font(13))
-                        Spacer()
-                        Text(e.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(z.mono(12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, z(2))
-                }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: z(8)))
-        .overlay(RoundedRectangle(cornerRadius: z(8)).stroke(.separator))
+        JournalList(events: events, z: z)
     }
 }
 

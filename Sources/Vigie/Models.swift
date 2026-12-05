@@ -64,6 +64,17 @@ struct SmartAttribute: Identifiable, Hashable {
     let status: Health
 }
 
+/// A partition or a volume found on a drive, for the tree of the sidebar.
+struct Partition: Hashable {
+    let bsdName: String
+    let name: String
+    let kind: String
+    let size: Int64
+    let mounted: Bool
+    /// 1 for a partition of the drive, 2 for a volume inside a partition.
+    let level: Int
+}
+
 struct Drive: Identifiable {
     var id: String
     var bsdName = ""
@@ -77,6 +88,7 @@ struct Drive: Identifiable {
     var solidState = true
     var rpm: Int?
     var volumes: [String] = []
+    var partitions: [Partition] = []
 
     var temperature: Int?
     var powerOnHours: UInt64?

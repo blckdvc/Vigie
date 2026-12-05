@@ -14,6 +14,13 @@ enum DemoData {
         la.hostReads = 912_440_118; la.hostWrites = 604_118_220; la.busyMinutes = 1_904
         la.powerCycles = 412; la.powerOnHours = 6_120; la.unsafeShutdowns = 9
         HealthRules.apply(nvme: la, to: &a)
+        a.partitions = [
+            Partition(bsdName: "disk0s1", name: L("Démarrage du système (APFS)"), kind: L("Démarrage du système (APFS)"), size: 524_288_000, mounted: false, level: 1),
+            Partition(bsdName: "disk0s2", name: L("Conteneur APFS"), kind: L("Conteneur APFS"), size: 1_994_505_000_000, mounted: false, level: 1),
+            Partition(bsdName: "disk3s1", name: "Macintosh HD", kind: "APFS · System", size: 1_994_505_000_000, mounted: true, level: 2),
+            Partition(bsdName: "disk3s5", name: "Data", kind: "APFS · Data", size: 1_994_505_000_000, mounted: true, level: 2),
+            Partition(bsdName: "disk0s3", name: L("Récupération (APFS)"), kind: L("Récupération (APFS)"), size: 5_368_664_064, mounted: false, level: 1),
+        ]
         out.append(a)
 
         var b = Drive(id: "demo2")
@@ -21,6 +28,11 @@ enum DemoData {
         b.capacity = 8_001_563_222_016; b.kind = .ata; b.interconnect = "SATA"; b.external = true
         b.solidState = false; b.rpm = 7200; b.volumes = ["Archive"]
         HealthRules.apply(ata: hdd(hours: 18_204, realloc: 0, pending: 0, temp: 36), verdictFailing: false, to: &b)
+        b.partitions = [
+            Partition(bsdName: "disk4s1", name: L("Partition EFI"), kind: L("Partition EFI"), size: 209_715_200, mounted: false, level: 1),
+            Partition(bsdName: "disk4s2", name: "SoftRAID", kind: "SoftRAID", size: 8_001_353_506_816, mounted: false, level: 1),
+            Partition(bsdName: "disk9", name: "Archive", kind: L("Volume RAID · %@", "APFS"), size: 8_001_353_506_816, mounted: true, level: 1),
+        ]
         out.append(b)
 
         var c = Drive(id: "demo3")
@@ -28,6 +40,11 @@ enum DemoData {
         c.capacity = 8_001_563_222_016; c.kind = .ata; c.interconnect = "SATA"; c.external = true
         c.solidState = false; c.rpm = 7200; c.volumes = ["Archive"]
         HealthRules.apply(ata: hdd(hours: 31_877, realloc: 24, pending: 8, temp: 41), verdictFailing: false, to: &c)
+        c.partitions = [
+            Partition(bsdName: "disk5s1", name: L("Partition EFI"), kind: L("Partition EFI"), size: 209_715_200, mounted: false, level: 1),
+            Partition(bsdName: "disk5s2", name: "SoftRAID", kind: "SoftRAID", size: 8_001_353_506_816, mounted: false, level: 1),
+            Partition(bsdName: "disk9", name: "Archive", kind: L("Volume RAID · %@", "APFS"), size: 8_001_353_506_816, mounted: true, level: 1),
+        ]
         out.append(c)
 
         var d = Drive(id: "demo4")
@@ -48,14 +65,35 @@ enum DemoData {
             RawATA(id: 235, flags: 0x12, value: 99, worst: 99, threshold: 0, raw: 211),
             RawATA(id: 241, flags: 0x32, value: 99, worst: 99, threshold: 0, raw: 1_184_220_441_600),
         ], verdictFailing: true, to: &d)
+        d.partitions = [
+            Partition(bsdName: "disk6s1", name: L("Partition EFI"), kind: L("Partition EFI"), size: 209_715_200, mounted: false, level: 1),
+            Partition(bsdName: "disk6s2", name: L("Conteneur APFS"), kind: L("Conteneur APFS"), size: 999_995_170_816, mounted: false, level: 1),
+            Partition(bsdName: "disk7s1", name: "Scratch", kind: "APFS", size: 999_995_170_816, mounted: true, level: 2),
+        ]
         out.append(d)
 
         var e = Drive(id: "demo5")
         e.bsdName = "disk8"; e.model = "Wrenfield Pocket 1TB"; e.capacity = 1_000_204_886_016
         e.interconnect = "USB"; e.external = true; e.solidState = true; e.volumes = ["Pocket"]
+        e.partitions = [
+            Partition(bsdName: "disk8s1", name: "Pocket", kind: L("Données Windows (exFAT, NTFS, FAT)"), size: 1_000_204_886_016, mounted: true, level: 1),
+        ]
         out.append(e)
 
         return out
+    }
+
+    /// A mirror made of the two hard drives; `-demoStage degraded` shows it in trouble.
+    static var raids: [RaidVolume] {
+        var r = RaidVolume(id: "DEMO0000RAID0001")
+        r.name = "Archive"; r.bsdName = "disk9"; r.mountpoint = "/Volumes/Archive"; r.level = "RAID 1"
+        r.format = "APFS"; r.total = 8_001_563_222_016; r.free = 3_204_118_220_800
+        r.created = "Mar 3, 2025"; r.lastValidated = "Nov 12, 2026"
+        let degraded = Prefs.demoStage == "degraded"
+        r.state = degraded ? "degraded" : "normal"
+        r.ioErrors = degraded ? 3 : 0
+        r.members = [RaidMember(bsdName: "disk4", role: "data disk"), RaidMember(bsdName: "disk5", role: "data disk")]
+        return [r]
     }
 
     private static func hdd(hours: UInt64, realloc: UInt64, pending: UInt64, temp: UInt64) -> [RawATA] {
@@ -86,7 +124,14 @@ enum DemoData {
         let now = Date()
         func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
         let hdd = "Larkspur IronVault 8TB", ssd = "Bluefinch S500 1TB"
-        return [
+        var raid: [JournalEvent] = [
+            JournalEvent(date: ago(120), driveID: "raid:DEMO0000RAID0001", model: "Archive", text: L("Volume RAID détecté — état : %@", L("Normal")), severity: .good),
+        ]
+        if Prefs.demoStage == "degraded" {
+            raid.insert(JournalEvent(date: ago(0.05), driveID: "raid:DEMO0000RAID0001", model: "Archive", text: L("État : %@ → %@", L("Normal"), L("Dégradé")), severity: .warning), at: 0)
+            raid.insert(JournalEvent(date: ago(0.04), driveID: "raid:DEMO0000RAID0001", model: "Archive", text: L("%@ : %@ → %@", L("Erreurs d'entrée/sortie"), "0", "3"), severity: .warning), at: 0)
+        }
+        return raid + [
             JournalEvent(date: ago(0.1), driveID: "demo4", model: ssd, text: L("État : %@ → %@", Health.warning.label, Health.failing.label), severity: .failing),
             JournalEvent(date: ago(2), driveID: "demo3", model: hdd, text: L("%@ : %@ → %@", HealthRules.ataName(197), "0", "8"), severity: .warning),
             JournalEvent(date: ago(9), driveID: "demo3", model: hdd, text: L("%@ : %@ → %@", HealthRules.ataName(5), "16", "24"), severity: .warning),

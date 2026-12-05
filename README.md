@@ -1,6 +1,6 @@
 # Vigie
 
-**Know a drive is dying before it takes your data with it.** Vigie reads the SMART health data of every drive on your Mac and tells you, in one glance, which ones are fine and which ones need attention. On a Mac with 12 drives it reads them all in 0.1 second, sits at 0.1 % CPU or less between readings, and the whole app weighs 2.8 MB.
+**Know a drive is dying before it takes your data with it.** Vigie reads the SMART health data of every drive on your Mac and tells you, in one glance, which ones are fine and which ones need attention. On a Mac with 12 drives and a RAID volume it reads everything in 0.3 second, sits at 0.1 % CPU or less between readings, and the whole app weighs 2.8 MB.
 
 Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, kept deliberately small: no kernel extension, no helper tool, no administrator password. It talks to the drives through the SMART interfaces macOS already ships. *Vigie* is the French word for the lookout posted at the top of a ship's mast.
 
@@ -8,6 +8,7 @@ Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, 
 - **Nothing to install besides the app** — NVMe and SATA drives are read through macOS's own IOKit interfaces, without root.
 - **It tells you what changed** — a log records every counter that got worse (reallocated sectors, pending sectors, media errors…), even if it happened while Vigie was closed.
 - **It warns you** — a notification as soon as a drive degrades, and the dot on the menu bar icon turns orange or red.
+- **RAID volumes too** — the state of SoftRAID volumes, their member drives, I/O errors and last validation, next to the drives they are built on.
 - **Every attribute, readable** — the full SMART table with values, worst values, thresholds and decoded raw data, in English or French.
 - **Light at rest** — one reading every 30 minutes by default, no background activity in between.
 
@@ -19,11 +20,11 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 [![Buy me tokens](docs/buy-me-tokens.png)](https://paypal.me/lbenh)
 
-**Contents:** [Drive health](#drive-health) · [SMART attributes](#smart-attributes) · [Log and notifications](#log-and-notifications) · [Menu bar](#menu-bar) · [Zoom](#zoom) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Installation](#installation) · [Building](#building) · [Releasing](#releasing) · [Known limits](#known-limits) · [Project layout](#project-layout)
+**Contents:** [Drive health](#drive-health) · [Partitions and volumes](#partitions-and-volumes) · [RAID volumes](#raid-volumes) · [SMART attributes](#smart-attributes) · [Log and notifications](#log-and-notifications) · [Menu bar](#menu-bar) · [Zoom](#zoom) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Installation](#installation) · [Building](#building) · [Releasing](#releasing) · [Known limits](#known-limits) · [Project layout](#project-layout)
 
 ## Drive health
 
-- The sidebar lists every physical drive: model, capacity, temperature, first mounted volume and a status badge. APFS containers, RAID volumes and disk images are not listed — only the hardware underneath.
+- The **Drives** section of the sidebar lists every physical drive: model, capacity, temperature, first mounted volume and a status badge. Disk images are not listed.
 - The header shows the verdict, then capacity, type (SSD or hard drive with its rotation rate), interface, device name, serial number, firmware and the volumes that live on the drive, including volumes of a software RAID it is a member of.
 - Tiles summarise what matters: health, remaining life (SSDs), temperature, power-on time, power cycles, total data written.
 - **Failing** means the drive itself reports an imminent failure, or a pre-failure attribute has reached the manufacturer's threshold, or an NVMe critical warning is raised.
@@ -43,6 +44,25 @@ A drive that does not hand its SMART data to macOS is still listed, with an expl
 When no drive is found, the window says so:
 
 ![Vigie — the empty state, no drive detected](docs/screenshot-empty.png)
+
+## Partitions and volumes
+
+- Click the chevron in front of a drive to unfold what it holds: its partitions, the APFS volumes inside each container with their role (System, Data, Preboot…), and any RAID volume built on it.
+- Each line gives the device name, the kind and the size; mounted volumes stand out from the rest.
+- Unfolded drives are remembered.
+
+![Vigie — two drives unfolded, showing their partitions and volumes](docs/screenshot-tree.png)
+
+## RAID volumes
+
+- When SoftRAID is installed, its volumes appear in their own section above the drives: RAID level, capacity and number of member drives.
+- The detail shows the state of the volume, free space, I/O errors, the date of the last validation and each member drive with its own SMART verdict; clicking a member opens it.
+- A volume that leaves its normal state, or whose I/O error count grows, is logged, notified and reflected by the menu bar dot, like a drive.
+- Vigie only reads: it asks SoftRAID's own `softraidtool` for information, which needs no administrator rights and changes nothing. Validating a volume is still done from SoftRAID.
+
+![Vigie — a SoftRAID mirror in its normal state, with its member drives](docs/screenshot-raid.png)
+
+![Vigie — the log of a RAID volume that has become degraded](docs/screenshot-raid-degraded.png)
 
 ## SMART attributes
 
@@ -117,7 +137,7 @@ open build/Vigie.app
 
 - Requires the Xcode command line tools. `build.sh` compiles for arm64 with Swift Package Manager, assembles `build/Vigie.app`, embeds Sparkle (thinned to arm64) and signs everything.
 - The signing identity is read from the `IDENTITE` environment variable, else from the first line of a local `.identite` file (ignored by git), else the app gets an ad hoc signature.
-- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-detailTab journal`, `-demoStage empty`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
+- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-detailTab journal`, `-expandedDrives demo1,demo3`, `-demoStage empty` or `degraded`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
 - `tools/screenshots.sh` retakes every screenshot of this page from the demonstration mode; `tools/make-icon.sh` redraws the icon.
 
 ## Releasing
@@ -134,6 +154,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 - **The health percentage is a heuristic**, not a manufacturer figure: it combines the margin left on life-critical attributes with a penalty for bad sectors. Trust the verdict and the reasons more than the number.
 - Vendor-specific attributes are shown with a generic name, and some raw values are packed in vendor formats that are displayed as plain numbers.
 - Reading SMART data may wake a hard drive that had spun down. Lengthen the reading interval if that matters to you.
+- RAID support is limited to SoftRAID volumes, read through `softraidtool`; Apple RAID sets are not shown as such, and no validation or rebuild can be started from Vigie.
 - No self-tests (short or extended) can be started from the app yet.
 - Apple Silicon only.
 - Memory footprint is about 50 MB with the window open: that is the cost of SwiftUI, not of the readings.
@@ -145,6 +166,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 | `Sources/CSMART/` | C module: opens IOKit's NVMe and ATA SMART plug-in interfaces and returns the raw pages |
 | `Sources/Vigie/SmartReader.swift` | Finds physical drives in the I/O Registry, reads and parses them in parallel |
 | `Sources/Vigie/HealthRules.swift` | Attribute names, verdict, health percentage, reasons |
+| `Sources/Vigie/Raid.swift` | SoftRAID volumes: reading through `softraidtool`, state, views |
 | `Sources/Vigie/Store.swift` | Periodic reading, log, notifications, text report, Sparkle |
 | `Sources/Vigie/ContentView.swift` | Main window: sidebar, header, tiles, log |
 | `Sources/Vigie/AttributeTable.swift` | Sortable attribute table with remembered column widths |

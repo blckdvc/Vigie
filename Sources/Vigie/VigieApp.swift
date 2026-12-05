@@ -112,6 +112,17 @@ struct MenuBarContent: View {
             }
         }
         if store.drives.isEmpty { Text(L("Aucun disque détecté")) }
+        if !store.raids.isEmpty {
+            Divider()
+            ForEach(store.raids) { r in
+                Button {
+                    selected = r.key
+                    open()
+                } label: {
+                    Label("\(r.name) — \(r.level) · \(r.stateLabel)", systemImage: r.health.symbol)
+                }
+            }
+        }
         Divider()
         Button(L("Ouvrir Vigie")) { open() }
         Button(L("Actualiser maintenant")) { store.refresh() }
