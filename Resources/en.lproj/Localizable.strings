@@ -186,6 +186,13 @@
 "Volumes RAID" = "RAID volumes";
 "Volume RAID détecté — état : %@" = "RAID volume detected — status: %@";
 "Disques" = "Drives";
+"Volumes" = "Volumes";
+"Volumes logiques" = "Logical volumes";
+"Disques sans volume monté" = "Drives without a mounted volume";
+"%@ libres" = "%@ free";
+"Lister les disques, ou les volumes logiques avec les disques qui les portent" = "List the drives, or the logical volumes with the drives they live on";
+"Afficher par disque" = "Show by Drive";
+"Afficher par volume" = "Show by Volume";
 
 /* Partitions */
 "Partition EFI" = "EFI partition";

@@ -83,6 +83,17 @@ enum DemoData {
         return out
     }
 
+    /// The mount table of the demonstration, by BSD name.
+    static var mounts: [String: SmartReader.Mount] {
+        [
+            "disk3s1s1": .init(name: "Macintosh HD", path: "/", free: 1_204_388_120_576, format: "APFS", total: 1_994_505_000_000),
+            "disk10s1": .init(name: "Archive", path: "/Volumes/Archive", free: 3_204_118_220_800, format: "APFS", total: 8_001_563_222_016),
+            "disk10s2": .init(name: "Projects", path: "/Volumes/Projects", free: 3_204_118_220_800, format: "APFS", total: 8_001_563_222_016),
+            "disk7s1": .init(name: "Scratch", path: "/Volumes/Scratch", free: 412_880_150_528, format: "APFS", total: 999_995_170_816),
+            "disk8s1": .init(name: "Pocket", path: "/Volumes/Pocket", free: 655_100_313_600, format: "exFAT", total: 1_000_204_886_016),
+        ]
+    }
+
     /// A mirror made of the two hard drives; `-demoStage degraded` shows it in trouble.
     static var raids: [RaidVolume] {
         var r = RaidVolume(id: "DEMO0000RAID0001")

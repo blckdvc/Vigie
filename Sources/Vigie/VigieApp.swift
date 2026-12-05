@@ -7,6 +7,7 @@ struct VigieApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = Store.shared
     @AppStorage("zoom") private var zoom = 1.0
+    @AppStorage("sidebarMode") private var sidebarMode = "drives"
 
     init() {
         // Started in the menu bar: macOS must not bring back the window of the last session.
@@ -38,6 +39,11 @@ struct VigieApp: App {
             CommandGroup(after: .toolbar) {
                 Button(L("Actualiser")) { store.refresh() }
                     .keyboardShortcut("r", modifiers: .command)
+                Divider()
+                Button(L("Afficher par disque")) { sidebarMode = "drives" }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button(L("Afficher par volume")) { sidebarMode = "volumes" }
+                    .keyboardShortcut("2", modifiers: .command)
                 Divider()
                 Button(L("Agrandir")) { zoom = min(2.0, (zoom * 10).rounded() / 10 + 0.1) }
                     .keyboardShortcut("+", modifiers: .command)
