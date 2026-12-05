@@ -10,7 +10,7 @@ swiftc -O tools/window-id.swift -o "$WINID"
 # shot <name> <window title pattern> <launch arguments…>
 shot() {
     local name="$1" pattern="$2"; shift 2
-    "$BIN" -demoData YES -AppleLanguages "(en)" -zoom 1.0 -expandedDrives "" "$@" >/dev/null 2>&1 &
+    "$BIN" -demoData YES -AppleLanguages "(en)" -zoom 1.0 -expandedDrives "" -sidebarMode "${MODE:-drives}" "$@" >/dev/null 2>&1 &
     local pid=$!
     sleep 3
     local id
@@ -25,6 +25,7 @@ shot nvme        $'\tVigie$'    -selectedDrive demo1 -detailTab attributes
 shot failing     $'\tVigie$'    -selectedDrive demo4 -detailTab attributes
 shot log         $'\tVigie$'    -selectedDrive demo3 -detailTab journal
 shot tree        $'\tVigie$'    -selectedDrive demo1 -detailTab attributes -expandedDrives demo1,demo3
+MODE=volumes shot volumes $'\tVigie$' -selectedDrive demo3 -detailTab attributes
 shot raid        $'\tVigie$'    -selectedDrive raid:DEMO0000RAID0001 -detailTab attributes -expandedDrives raid:DEMO0000RAID0001
 shot raid-degraded $'\tVigie$' -selectedDrive raid:DEMO0000RAID0001 -detailTab journal -demoStage degraded
 shot raid-softraid $'\tVigie$' -selectedDrive raid:DEMO0000RAID0001 -detailTab softraid -demoStage degraded

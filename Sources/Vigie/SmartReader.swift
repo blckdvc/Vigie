@@ -222,12 +222,13 @@ enum SmartReader {
         let path: String
         let free: Int64
         let format: String
+        var total: Int64 = 0
     }
 
     /// The mount table, by BSD name of the device each volume is mounted from.
     /// Reads into its own buffer: `getmntinfo` shares one between threads, and
     /// drives and RAID volumes are read at the same time.
-    private static func mountTable() -> [String: Mount] {
+    static func mountTable() -> [String: Mount] {
         var out: [String: Mount] = [:]
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return out }
@@ -249,13 +250,11 @@ enum SmartReader {
             let name = (try? url.resourceValues(forKeys: [URLResourceKey.volumeNameKey]).volumeName) ?? url.lastPathComponent
             let type = text(&fs.f_fstypename, Int(MFSTYPENAMELEN))
             let format = ["hfs": "HFS+", "apfs": "APFS", "exfat": "exFAT", "msdos": "FAT"][type] ?? type.uppercased()
-            out[String(from.dropFirst(5))] = Mount(name: name, path: on, free: Int64(fs.f_bavail) * Int64(fs.f_bsize), format: format)
+            out[String(from.dropFirst(5))] = Mount(name: name, path: on, free: Int64(fs.f_bavail) * Int64(fs.f_bsize), format: format,
+                                                  total: Int64(fs.f_blocks) * Int64(fs.f_bsize))
         }
         return out
     }
-
-    /// Where each mounted device is mounted, by BSD name.
-    static func mountPaths() -> [String: String] { mountTable().mapValues(\.path) }
 
     /// Names of the mounted volumes, by BSD name of their device.
     private static func mountedVolumes() -> [String: String] {
