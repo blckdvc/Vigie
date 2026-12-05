@@ -1,6 +1,6 @@
 # Vigie
 
-**Know a drive is dying before it takes your data with it.** Vigie reads the SMART health data of every drive on your Mac and tells you, in one glance, which ones are fine and which ones need attention. On a Mac with 12 drives and a RAID volume it reads everything in 0.3 second, sits at 0.1 % CPU or less between readings, and the whole app weighs 2.8 MB.
+**Know a drive is dying before it takes your data with it.** Vigie reads the SMART health data of every drive on your Mac and tells you, in one glance, which ones are fine and which ones need attention. On a Mac with 12 drives and a RAID volume it reads everything in 0.2 second, sits at 0.1 % CPU or less between readings, and the whole app weighs 3 MB.
 
 Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, kept deliberately small: no kernel extension, no helper tool, no administrator password. It talks to the drives through the SMART interfaces macOS already ships. *Vigie* is the French word for the lookout posted at the top of a ship's mast.
 
@@ -163,7 +163,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 - RAID support is limited to SoftRAID volumes; Apple RAID sets are not shown as such, and no validation or rebuild can be started from Vigie. Without SoftRAID installed, the state of a volume is deduced from its member drives and the driver's error counters: a rebuild in progress or an out-of-sync mirror is not told apart from a normal volume.
 - No self-tests (short or extended) can be started from the app yet.
 - Apple Silicon only.
-- Memory footprint is about 50 MB with the window open: that is the cost of SwiftUI, not of the readings.
+- Memory footprint is 50 to 70 MB with the window open: that is the cost of SwiftUI, not of the readings.
 
 ## Project layout
 
