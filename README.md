@@ -7,7 +7,7 @@ Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, 
 - **One glance is enough** — every drive gets a verdict (Good, Needs attention, Failing) and a health percentage, in the window and in the menu bar.
 - **Nothing to install besides the app** — NVMe and SATA drives are read through macOS's own IOKit interfaces, without root.
 - **It tells you what changed** — a log records every counter that got worse (reallocated sectors, pending sectors, media errors…), even if it happened while Vigie was closed.
-- **It warns you** — a notification as soon as a drive degrades, and the menu bar icon turns into a warning sign.
+- **It warns you** — a notification as soon as a drive degrades, and the dot on the menu bar icon turns orange or red.
 - **Every attribute, readable** — the full SMART table with values, worst values, thresholds and decoded raw data, in English or French.
 - **Light at rest** — one reading every 30 minutes by default, no background activity in between.
 
@@ -62,7 +62,7 @@ When no drive is found, the window says so:
 
 ## Menu bar
 
-- Vigie stays in the menu bar when its window is closed. The icon is the app's glyph, replaced by a warning sign when a drive needs attention and by a stop sign when one is failing.
+- Vigie stays in the menu bar when its window is closed. The icon is the app's glyph with a small dot that sums up the state of all the drives: green when every drive is fine, orange when one needs attention, red when one is failing.
 - The menu lists each drive with its status and temperature (choosing one opens it in the window), then Open Vigie, Refresh Now, About, Check for Updates and Quit.
 
 ## Zoom

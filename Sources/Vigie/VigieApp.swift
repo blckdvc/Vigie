@@ -65,23 +65,35 @@ struct AboutButton: View {
     }
 }
 
-/// The app's glyph in the menu bar; a warning sign as soon as a disk needs attention.
+/// The app's glyph in the menu bar, with a small coloured dot that sums up
+/// the state of all the drives: green, orange or red (grey while unknown).
 struct MenuBarLabel: View {
     @EnvironmentObject var store: Store
 
-    static let glyph: NSImage = {
-        let image = NSImage(named: "MenuIcon") ?? NSImage(systemSymbolName: "internaldrive", accessibilityDescription: nil)!
-        image.size = NSSize(width: 18, height: 18)
-        image.isTemplate = true
+    static func icon(for health: Health) -> NSImage {
+        let image = NSImage(size: NSSize(width: 21, height: 18), flipped: false) { _ in
+            guard let glyph = NSImage(named: "MenuIcon"), let ctx = NSGraphicsContext.current else { return false }
+            let box = NSRect(x: 0, y: 0, width: 18, height: 18)
+            // The glyph, in the colour the menu bar uses for its own icons.
+            glyph.draw(in: box)
+            NSColor.labelColor.set()
+            box.fill(using: .sourceIn)
+            // The dot, in the lower right corner, with a thin gap around it.
+            let dot = NSRect(x: 14, y: 0.5, width: 6.5, height: 6.5)
+            ctx.compositingOperation = .clear
+            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
+            ctx.compositingOperation = .sourceOver
+            health.nsColor.setFill()
+            NSBezierPath(ovalIn: dot).fill()
+            return true
+        }
+        image.isTemplate = false
         return image
-    }()
+    }
 
     var body: some View {
-        if store.worst >= .warning {
-            Image(systemName: store.worst.symbol)
-        } else {
-            Image(nsImage: Self.glyph)
-        }
+        Image(nsImage: Self.icon(for: store.worst))
+            .help(store.worst.label)
     }
 }
 
