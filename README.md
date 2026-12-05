@@ -112,7 +112,7 @@ The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row he
 - Reading interval: every 5, 15 or 30 minutes, every hour, every 6 hours, or on demand only. Drives are also read again when a volume is mounted or unmounted and when the Mac wakes.
 - Notifications on or off.
 - Keep hard drives from sleeping while the Mac is in use, and how often to read from them.
-- Start in the menu bar, without opening the window (macOS 15 and later): the app then uses about 30 MB instead of 50 until the window is first opened.
+- Start in the menu bar, without opening the window (macOS 15 and later): the app then uses about 30 MB instead of 50 to 65 until the window is first opened.
 - Complete RAID volumes with SoftRAID, when it is installed.
 - Open Vigie at login.
 - Clear the log.
@@ -176,7 +176,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 - RAID support is limited to SoftRAID volumes; Apple RAID sets are not shown as such, and no validation or rebuild can be started from Vigie. Without SoftRAID installed, the state of a volume is deduced from its member drives and the driver's error counters: a rebuild in progress or an out-of-sync mirror is not told apart from a normal volume.
 - No self-tests (short or extended) can be started from the app yet.
 - Apple Silicon only.
-- Memory footprint is about 50 MB once the window has been opened, about 30 MB when the app was started in the menu bar and the window never opened: that is the cost of SwiftUI, not of the readings. Closing the window does not give the memory back.
+- Memory footprint is 50 to 65 MB once the window has been opened, about 30 MB when the app was started in the menu bar and the window never opened: that is the cost of SwiftUI, not of the readings. Closing the window does not give the memory back.
 - Keeping drives awake needs a mounted, writable volume on the drive; a drive with no such volume cannot be kept awake.
 
 ## Project layout
