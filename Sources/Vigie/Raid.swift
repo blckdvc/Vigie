@@ -6,7 +6,8 @@ struct RaidMember: Hashable {
     let role: String
 }
 
-/// A SoftRAID volume, as described by SoftRAID's own command line tool.
+/// A SoftRAID volume, as the driver publishes it, completed by SoftRAID's own
+/// command line tool when it is installed.
 struct RaidVolume: Identifiable {
     var id: String
     var name = ""
@@ -22,6 +23,12 @@ struct RaidVolume: Identifiable {
     var lastValidated = ""
     var ioErrors: UInt64 = 0
     var members: [RaidMember] = []
+    /// What the volume holds, for the tree of the sidebar.
+    var partitions: [Partition] = []
+    /// Member disks seen at an earlier reading and no longer there.
+    var missing = 0
+    /// True when SoftRAID's tool gave the state and the validation date.
+    var detailed = false
 
     /// Key of this volume in the sidebar selection and in the log.
     var key: String { "raid:" + id }
@@ -51,17 +58,40 @@ struct RaidVolume: Identifiable {
         if health != .good && health != .unknown && state != "normal" {
             out.append(L("Le volume n'est plus dans son état normal : %@.", stateLabel))
         }
+        if missing > 0 { out.append(L("Disques membres manquants : %d", missing)) }
         if ioErrors > 0 { out.append(L("%@ : %@", L("Erreurs d'entrée/sortie"), Fmt.number(ioErrors))) }
         return out
     }
 }
 
-/// Reads the state of SoftRAID volumes through `softraidtool`, which SoftRAID
-/// installs. Its `info` command needs no administrator rights and changes nothing.
+/// Reads SoftRAID volumes from the I/O Registry, which needs neither SoftRAID
+/// nor administrator rights. When SoftRAID is installed, its `softraidtool`
+/// adds what the driver does not publish: the exact state of the volume and
+/// the date of its last validation. Its `info` command changes nothing.
 enum RaidReader {
-    static let toolPaths = ["/usr/local/bin/softraidtool"]
+    static let toolPaths = ["/usr/local/bin/softraidtool", "/Library/Application Support/SoftRAID/SoftRAIDTool"]
 
     static func readAll() -> [RaidVolume] {
+        var volumes = SmartReader.raidVolumes()
+        guard !volumes.isEmpty else { return [] }
+        let described = fromTool()
+        for i in volumes.indices {
+            guard let t = described.first(where: { $0.id == volumes[i].id || $0.bsdName == volumes[i].bsdName }),
+                  !t.state.isEmpty else { continue }
+            volumes[i].state = t.state
+            volumes[i].created = t.created
+            volumes[i].lastValidated = t.lastValidated
+            volumes[i].ioErrors = max(volumes[i].ioErrors, t.ioErrors)
+            volumes[i].detailed = true
+            if volumes[i].free < 0 { volumes[i].free = t.free }
+            if volumes[i].members.isEmpty { volumes[i].members = t.members }
+        }
+        return volumes
+    }
+
+    private static func fromTool() -> [RaidVolume] {
+        // `-noRaidTool YES` shows what Vigie sees on a Mac without SoftRAID.
+        if UserDefaults.standard.bool(forKey: "noRaidTool") { return [] }
         guard let tool = toolPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return [] }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
@@ -146,10 +176,22 @@ enum RaidReader {
 struct RaidRow: View {
     let raid: RaidVolume
     let selected: Bool
+    let expanded: Bool
     let z: Z
+    let toggle: () -> Void
 
     var body: some View {
-        HStack(spacing: z(9)) {
+        HStack(spacing: z(6)) {
+            Button(action: toggle) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: z(9), weight: .semibold))
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .foregroundStyle(selected ? .white : .secondary)
+                    .frame(width: z(14), height: z(22))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(expanded ? L("Masquer les volumes") : L("Afficher les volumes"))
             Image(systemName: "square.stack.3d.up.fill")
                 .font(.system(size: z(18)))
                 .foregroundStyle(selected ? .white : .secondary)
@@ -169,7 +211,8 @@ struct RaidRow: View {
                 .foregroundStyle(selected ? .white : raid.health.color)
                 .help(raid.health.label)
         }
-        .padding(.horizontal, z(8))
+        .padding(.leading, z(3))
+        .padding(.trailing, z(8))
         .padding(.vertical, z(6))
         .foregroundStyle(selected ? .white : .primary)
         .background(RoundedRectangle(cornerRadius: z(7)).fill(selected ? Color.accentColor : .clear))
@@ -211,12 +254,16 @@ struct RaidDetail: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: z(108)), spacing: z(10))], spacing: z(10)) {
                 Tile(title: L("État"), value: raid.stateLabel, fraction: nil, color: raid.health.color, z: z)
                 Tile(title: L("Niveau"), value: raid.level, fraction: nil, color: .primary, z: z)
-                Tile(title: L("Espace libre"), value: Fmt.capacity(raid.free),
-                     fraction: raid.total > 0 ? Double(raid.free) / Double(raid.total) : nil, color: .primary, z: z)
-                Tile(title: L("Erreurs d'entrée/sortie"), value: Fmt.number(raid.ioErrors), fraction: nil,
+                if raid.free >= 0 {
+                    Tile(title: L("Espace libre"), value: Fmt.capacity(raid.free),
+                         fraction: raid.total > 0 ? Double(raid.free) / Double(raid.total) : nil, color: .primary, z: z)
+                }
+                Tile(title: L("Erreurs E/S"), value: Fmt.number(raid.ioErrors), fraction: nil,
                      color: raid.ioErrors > 0 ? .orange : .primary, z: z)
-                Tile(title: L("Dernière validation"), value: raid.neverValidated ? L("Jamais") : raid.lastValidated,
-                     fraction: nil, color: .primary, z: z)
+                if raid.detailed {
+                    Tile(title: L("Dernière validation"), value: raid.neverValidated ? L("Jamais") : raid.lastValidated,
+                         fraction: nil, color: .primary, z: z)
+                }
             }
 
             if !raid.issues.isEmpty {
@@ -231,7 +278,7 @@ struct RaidDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: z(8)).fill(raid.health.color.opacity(0.12)))
             }
-            if raid.neverValidated {
+            if raid.detailed && raid.neverValidated {
                 Label(L("Ce volume n'a jamais été validé. Une validation relit tout le volume et vérifie sa redondance ; elle se lance depuis SoftRAID."),
                       systemImage: "info.circle")
                     .font(z.font(12))

@@ -25,7 +25,7 @@ shot nvme        $'\tVigie$'    -selectedDrive demo1 -detailTab attributes
 shot failing     $'\tVigie$'    -selectedDrive demo4 -detailTab attributes
 shot log         $'\tVigie$'    -selectedDrive demo3 -detailTab journal
 shot tree        $'\tVigie$'    -selectedDrive demo1 -detailTab attributes -expandedDrives demo1,demo3
-shot raid        $'\tVigie$'    -selectedDrive raid:DEMO0000RAID0001 -detailTab attributes
+shot raid        $'\tVigie$'    -selectedDrive raid:DEMO0000RAID0001 -detailTab attributes -expandedDrives raid:DEMO0000RAID0001
 shot raid-degraded $'\tVigie$' -selectedDrive raid:DEMO0000RAID0001 -detailTab journal -demoStage degraded
 shot unavailable $'\tVigie$'    -selectedDrive demo5
 shot empty       $'\tVigie$'    -demoStage empty

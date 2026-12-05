@@ -217,27 +217,46 @@ enum SmartReader {
         Int(bsd.drop { !$0.isNumber }.prefix { $0.isNumber }) ?? Int.max
     }
 
-    /// Mounted volumes, by BSD name of the device they are mounted from.
-    private static func mountedVolumes() -> [String: String] {
-        var out: [String: String] = [:]
-        var buf: UnsafeMutablePointer<statfs>?
-        let n = getmntinfo(&buf, MNT_NOWAIT)
-        guard n > 0, let buf else { return out }
+    struct Mount {
+        let name: String
+        let path: String
+        let free: Int64
+        let format: String
+    }
+
+    /// The mount table, by BSD name of the device each volume is mounted from.
+    /// Reads into its own buffer: `getmntinfo` shares one between threads, and
+    /// drives and RAID volumes are read at the same time.
+    private static func mountTable() -> [String: Mount] {
+        var out: [String: Mount] = [:]
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return out }
+        let capacity = Int(count) + 8
+        let table = UnsafeMutablePointer<statfs>.allocate(capacity: capacity)
+        defer { table.deallocate() }
+        let n = getfsstat(table, Int32(capacity * MemoryLayout<statfs>.stride), MNT_NOWAIT)
+        guard n > 0 else { return out }
+        func text<T>(_ field: inout T, _ length: Int) -> String {
+            withUnsafePointer(to: &field) { $0.withMemoryRebound(to: CChar.self, capacity: length) { String(cString: $0) } }
+        }
         for i in 0..<Int(n) {
-            var fs = buf[i]
-            let from = withUnsafePointer(to: &fs.f_mntfromname) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
-            }
-            let on = withUnsafePointer(to: &fs.f_mntonname) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
-            }
+            var fs = table[i]
+            let from = text(&fs.f_mntfromname, Int(MAXPATHLEN))
+            let on = text(&fs.f_mntonname, Int(MAXPATHLEN))
             guard from.hasPrefix("/dev/") else { continue }
             if fs.f_flags & UInt32(MNT_DONTBROWSE) != 0 && on != "/" { continue }
             let url = URL(fileURLWithPath: on)
-            let name = (try? url.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? url.lastPathComponent
-            out[String(from.dropFirst(5))] = name
+            let name = (try? url.resourceValues(forKeys: [URLResourceKey.volumeNameKey]).volumeName) ?? url.lastPathComponent
+            let type = text(&fs.f_fstypename, Int(MFSTYPENAMELEN))
+            let format = ["hfs": "HFS+", "apfs": "APFS", "exfat": "exFAT", "msdos": "FAT"][type] ?? type.uppercased()
+            out[String(from.dropFirst(5))] = Mount(name: name, path: on, free: Int64(fs.f_bavail) * Int64(fs.f_bsize), format: format)
         }
         return out
+    }
+
+    /// Names of the mounted volumes, by BSD name of their device.
+    private static func mountedVolumes() -> [String: String] {
+        mountTable().mapValues(\.name)
     }
 
     /// Names of the mounted volumes found anywhere below a physical disk.
@@ -253,6 +272,68 @@ enum SmartReader {
             IOObjectRelease(child)
         }
         return names
+    }
+
+    // MARK: RAID volumes
+
+    /// SoftRAID volumes, as the driver that ships with macOS publishes them in
+    /// the I/O Registry: level, size, member disks and I/O error count. The
+    /// state is left empty; the driver does not publish it.
+    static func raidVolumes() -> [RaidVolume] {
+        let table = mountTable()
+        let mounted = table.mapValues(\.name)
+        var out: [RaidVolume] = []
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOMedia"), &it) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(it) }
+        while case let media = IOIteratorNext(it), media != 0 {
+            defer { IOObjectRelease(media) }
+            guard let number = prop(media, "SoftRAID Volume ID") as? NSNumber,
+                  let bsd = prop(media, "BSD Name") as? String else { continue }
+            var v = RaidVolume(id: String(format: "%016llX", number.uint64Value))
+            v.bsdName = bsd
+            v.level = (prop(media, "RAID Level") as? String) ?? ""
+            v.total = (prop(media, "Size") as? NSNumber)?.int64Value ?? 0
+            let providers = (prop(media, "SoftRAID Provider Array") as? [String]) ?? []
+            var disks: [String] = []
+            for p in providers {
+                // "disk8s3" → "disk8"
+                let digits = p.dropFirst(4).prefix { $0.isNumber }
+                let disk = String(p.prefix(4)) + digits
+                if !disks.contains(disk) { disks.append(disk) }
+            }
+            v.members = disks.sorted { diskNumber($0) < diskNumber($1) }.map { RaidMember(bsdName: $0, role: "") }
+
+            var parent: io_registry_entry_t = 0
+            if IORegistryEntryGetParentEntry(media, "IOService", &parent) == KERN_SUCCESS, parent != 0 {
+                if let stats = prop(parent, "Statistics") as? [String: Any] {
+                    let r = (stats["Errors (Read)"] as? NSNumber)?.uint64Value ?? 0
+                    let w = (stats["Errors (Write)"] as? NSNumber)?.uint64Value ?? 0
+                    v.ioErrors = r + w
+                }
+                IOObjectRelease(parent)
+            }
+
+            // What the volume holds: itself when it carries a file system
+            // directly, else its partitions and their volumes.
+            var tail: [Partition] = []
+            partitions(under: media, level: 1, depth: 0, mounted: mounted, into: &v.partitions, tail: &tail)
+            v.partitions += tail
+            if v.partitions.isEmpty {
+                let content = (prop(media, "Content") as? String) ?? ""
+                let kind = contentNames[content].map { L($0) } ?? (content.count == 36 || content.isEmpty ? L("Inconnu") : content)
+                v.partitions = [Partition(bsdName: bsd, name: mounted[bsd] ?? kind, kind: kind, size: v.total,
+                                          mounted: mounted[bsd] != nil, level: 1)]
+            }
+            if let main = v.partitions.first(where: { $0.mounted }), let m = table[main.bsdName] {
+                v.name = main.name; v.mountpoint = m.path; v.free = m.free; v.format = m.format
+            } else {
+                v.name = v.partitions.first?.name ?? bsd
+                v.free = -1
+            }
+            out.append(v)
+        }
+        return out.sorted { diskNumber($0.bsdName) < diskNumber($1.bsdName) }
     }
 
     // MARK: Partitions

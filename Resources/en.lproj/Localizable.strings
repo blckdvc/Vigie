@@ -200,3 +200,7 @@
 "Non monté" = "Not mounted";
 "Masquer les partitions" = "Hide partitions";
 "Afficher les partitions" = "Show partitions";
+"Disques membres manquants : %d" = "Missing member drives: %d";
+"Masquer les volumes" = "Hide volumes";
+"Afficher les volumes" = "Show volumes";
+"Erreurs E/S" = "I/O errors";

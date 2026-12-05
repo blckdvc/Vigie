@@ -117,9 +117,15 @@ struct ContentView: View {
                             .padding(.top, z(2))
                             .padding(.bottom, z(2))
                         ForEach(store.raids) { r in
-                            RaidRow(raid: r, selected: r.key == selected, z: z)
+                            let open = expanded.contains(r.key)
+                            RaidRow(raid: r, selected: r.key == selected, expanded: open, z: z) { toggle(r.key) }
                                 .contentShape(Rectangle())
                                 .onTapGesture { selected = r.key }
+                            if open {
+                                ForEach(r.partitions, id: \.self) { p in
+                                    PartitionRow(partition: p, z: z)
+                                }
+                            }
                         }
                     }
                     if !store.drives.isEmpty {

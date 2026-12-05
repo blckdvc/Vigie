@@ -93,6 +93,12 @@ enum DemoData {
         r.state = degraded ? "degraded" : "normal"
         r.ioErrors = degraded ? 3 : 0
         r.members = [RaidMember(bsdName: "disk4", role: "data disk"), RaidMember(bsdName: "disk5", role: "data disk")]
+        r.detailed = true
+        r.partitions = [
+            Partition(bsdName: "disk9s1", name: L("Conteneur APFS"), kind: L("Conteneur APFS"), size: 8_001_563_222_016, mounted: false, level: 1),
+            Partition(bsdName: "disk10s1", name: "Archive", kind: "APFS · Data", size: 8_001_563_222_016, mounted: true, level: 2),
+            Partition(bsdName: "disk10s2", name: "Projects", kind: "APFS · Data", size: 8_001_563_222_016, mounted: true, level: 2),
+        ]
         return [r]
     }
 

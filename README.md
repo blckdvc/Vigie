@@ -8,7 +8,7 @@ Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, 
 - **Nothing to install besides the app** — NVMe and SATA drives are read through macOS's own IOKit interfaces, without root.
 - **It tells you what changed** — a log records every counter that got worse (reallocated sectors, pending sectors, media errors…), even if it happened while Vigie was closed.
 - **It warns you** — a notification as soon as a drive degrades, and the dot on the menu bar icon turns orange or red.
-- **RAID volumes too** — the state of SoftRAID volumes, their member drives, I/O errors and last validation, next to the drives they are built on.
+- **RAID volumes too** — SoftRAID volumes, their member drives and their I/O errors, read from the driver built into macOS: SoftRAID itself does not have to be installed.
 - **Every attribute, readable** — the full SMART table with values, worst values, thresholds and decoded raw data, in English or French.
 - **Light at rest** — one reading every 30 minutes by default, no background activity in between.
 
@@ -55,12 +55,14 @@ When no drive is found, the window says so:
 
 ## RAID volumes
 
-- When SoftRAID is installed, its volumes appear in their own section above the drives: RAID level, capacity and number of member drives.
-- The detail shows the state of the volume, free space, I/O errors, the date of the last validation and each member drive with its own SMART verdict; clicking a member opens it.
+- SoftRAID volumes appear in their own section above the drives: RAID level, capacity and number of member drives. Click the chevron to unfold the logical volumes the array holds.
+- The detail shows the state of the volume, free space, I/O errors and each member drive with its own SMART verdict; clicking a member opens it.
+- Vigie reads all of this from the SoftRAID driver that ships with macOS, through the I/O Registry: the SoftRAID application is not needed, and neither are administrator rights.
+- Without SoftRAID, a volume is reported as degraded when a member drive seen at an earlier reading is no longer part of it. When SoftRAID is installed, Vigie also asks its `softraidtool` for the exact state (rebuilding, out of sync…) and the date of the last validation; that command only reads.
 - A volume that leaves its normal state, or whose I/O error count grows, is logged, notified and reflected by the menu bar dot, like a drive.
-- Vigie only reads: it asks SoftRAID's own `softraidtool` for information, which needs no administrator rights and changes nothing. Validating a volume is still done from SoftRAID.
+- Creating, validating, rebuilding or repairing a volume is still done from SoftRAID.
 
-![Vigie — a SoftRAID mirror in its normal state, with its member drives](docs/screenshot-raid.png)
+![Vigie — a SoftRAID mirror in its normal state, unfolded, with its member drives](docs/screenshot-raid.png)
 
 ![Vigie — the log of a RAID volume that has become degraded](docs/screenshot-raid-degraded.png)
 
@@ -154,7 +156,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 - **The health percentage is a heuristic**, not a manufacturer figure: it combines the margin left on life-critical attributes with a penalty for bad sectors. Trust the verdict and the reasons more than the number.
 - Vendor-specific attributes are shown with a generic name, and some raw values are packed in vendor formats that are displayed as plain numbers.
 - Reading SMART data may wake a hard drive that had spun down. Lengthen the reading interval if that matters to you.
-- RAID support is limited to SoftRAID volumes, read through `softraidtool`; Apple RAID sets are not shown as such, and no validation or rebuild can be started from Vigie.
+- RAID support is limited to SoftRAID volumes; Apple RAID sets are not shown as such, and no validation or rebuild can be started from Vigie. Without SoftRAID installed, the state of a volume is deduced from its member drives and the driver's error counters: a rebuild in progress or an out-of-sync mirror is not told apart from a normal volume.
 - No self-tests (short or extended) can be started from the app yet.
 - Apple Silicon only.
 - Memory footprint is about 50 MB with the window open: that is the cost of SwiftUI, not of the readings.
@@ -164,9 +166,9 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 | Path | Role |
 | --- | --- |
 | `Sources/CSMART/` | C module: opens IOKit's NVMe and ATA SMART plug-in interfaces and returns the raw pages |
-| `Sources/Vigie/SmartReader.swift` | Finds physical drives in the I/O Registry, reads and parses them in parallel |
+| `Sources/Vigie/SmartReader.swift` | Finds physical drives, partitions and RAID volumes in the I/O Registry, reads and parses the drives in parallel |
 | `Sources/Vigie/HealthRules.swift` | Attribute names, verdict, health percentage, reasons |
-| `Sources/Vigie/Raid.swift` | SoftRAID volumes: reading through `softraidtool`, state, views |
+| `Sources/Vigie/Raid.swift` | SoftRAID volumes: state, optional details from `softraidtool`, views |
 | `Sources/Vigie/Store.swift` | Periodic reading, log, notifications, text report, Sparkle |
 | `Sources/Vigie/ContentView.swift` | Main window: sidebar, header, tiles, log |
 | `Sources/Vigie/AttributeTable.swift` | Sortable attribute table with remembered column widths |

@@ -92,10 +92,11 @@ final class Store: ObservableObject {
             await MainActor.run {
                 self.lastDuration = elapsed
                 self.drives = read
-                self.raids = volumes
+                let resolved = self.resolve(volumes)
+                self.raids = resolved
                 self.lastRefresh = Date()
                 self.refreshing = false
-                self.compare(read, volumes)
+                self.compare(read, resolved)
             }
         }
     }
@@ -121,12 +122,27 @@ final class Store: ObservableObject {
         timer = t
     }
 
+    /// Without SoftRAID's tool the driver does not say whether a volume is
+    /// degraded: a member disk seen before and now gone tells it.
+    private func resolve(_ volumes: [RaidVolume]) -> [RaidVolume] {
+        volumes.map { v in
+            guard v.state.isEmpty else { return v }
+            var v = v
+            let known = Int(baselines[v.key]?.counters["members"] ?? 0)
+            v.missing = max(0, known - v.members.count)
+            v.state = v.missing > 0 ? "degraded" : "normal"
+            return v
+        }
+    }
+
     // MARK: Journal
 
     /// Compares a reading with what was last seen of each disk — including
     /// before the app was quit — and records what got worse.
     private func compare(_ read: [Drive], _ volumes: [RaidVolume]) {
         var new: [JournalEvent] = []
+        // A member count seen for the first time must reach the disk even without an event.
+        var dirty = false
         for r in volumes where r.health != .unknown {
             func add(_ text: String, _ severity: Health) {
                 new.append(JournalEvent(date: Date(), driveID: r.key, model: r.name, text: text, severity: severity))
@@ -143,7 +159,12 @@ final class Store: ObservableObject {
             } else {
                 add(L("Volume RAID détecté — état : %@", r.stateLabel), r.health)
             }
-            baselines[r.key] = Baseline(health: r.health, counters: ["io": r.ioErrors], state: r.state)
+            // The tool's word on the state settles how many members there should be.
+            let known = r.detailed && r.state == "normal" ? 0 : baselines[r.key]?.counters["members"] ?? 0
+            if baselines[r.key]?.counters["members"] != max(known, UInt64(r.members.count)) { dirty = true }
+            baselines[r.key] = Baseline(health: r.health,
+                                        counters: ["io": r.ioErrors, "members": max(known, UInt64(r.members.count))],
+                                        state: r.state)
         }
         for d in read where d.kind != .none && d.readError == nil {
             func add(_ text: String, _ severity: Health) {
@@ -163,7 +184,10 @@ final class Store: ObservableObject {
             }
             baselines[d.id] = Baseline(health: d.health, counters: d.counters)
         }
-        guard !new.isEmpty else { return }
+        guard !new.isEmpty else {
+            if dirty { saveJournal() }
+            return
+        }
         events.insert(contentsOf: new.reversed(), at: 0)
         saveJournal()
         if UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
