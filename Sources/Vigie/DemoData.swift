@@ -1,0 +1,100 @@
+import Foundation
+
+/// Invented disks for the demonstration mode (`-demoData YES`): nothing here
+/// is read from the machine, and nothing is written to it.
+enum DemoData {
+    static var drives: [Drive] {
+        var out: [Drive] = []
+
+        var a = Drive(id: "demo1")
+        a.bsdName = "disk0"; a.model = "Wrenfield NV2 Pro 2TB"; a.serial = "WF2P-0000-DEMO-01"; a.firmware = "3.1.0"
+        a.capacity = 2_000_398_934_016; a.kind = .nvme; a.interconnect = "PCI-Express"; a.volumes = ["Macintosh HD"]
+        var la = NVMeLog()
+        la.temperature = 34; la.used = 3; la.unitsRead = 61_204_118; la.unitsWritten = 38_770_412
+        la.hostReads = 912_440_118; la.hostWrites = 604_118_220; la.busyMinutes = 1_904
+        la.powerCycles = 412; la.powerOnHours = 6_120; la.unsafeShutdowns = 9
+        HealthRules.apply(nvme: la, to: &a)
+        out.append(a)
+
+        var b = Drive(id: "demo2")
+        b.bsdName = "disk4"; b.model = "Larkspur IronVault 8TB"; b.serial = "LK8V-0000-DEMO-02"; b.firmware = "LV04"
+        b.capacity = 8_001_563_222_016; b.kind = .ata; b.interconnect = "SATA"; b.external = true
+        b.solidState = false; b.rpm = 7200; b.volumes = ["Archive"]
+        HealthRules.apply(ata: hdd(hours: 18_204, realloc: 0, pending: 0, temp: 36), verdictFailing: false, to: &b)
+        out.append(b)
+
+        var c = Drive(id: "demo3")
+        c.bsdName = "disk5"; c.model = "Larkspur IronVault 8TB"; c.serial = "LK8V-0000-DEMO-03"; c.firmware = "LV04"
+        c.capacity = 8_001_563_222_016; c.kind = .ata; c.interconnect = "SATA"; c.external = true
+        c.solidState = false; c.rpm = 7200; c.volumes = ["Archive"]
+        HealthRules.apply(ata: hdd(hours: 31_877, realloc: 24, pending: 8, temp: 41), verdictFailing: false, to: &c)
+        out.append(c)
+
+        var d = Drive(id: "demo4")
+        d.bsdName = "disk6"; d.model = "Bluefinch S500 1TB"; d.serial = "BF5S-0000-DEMO-04"; d.firmware = "B5.20"
+        d.capacity = 1_000_204_886_016; d.kind = .ata; d.interconnect = "SATA"; d.external = true
+        d.solidState = true; d.volumes = ["Scratch"]
+        HealthRules.apply(ata: [
+            RawATA(id: 5, flags: 0x33, value: 100, worst: 100, threshold: 10, raw: 0),
+            RawATA(id: 9, flags: 0x32, value: 91, worst: 91, threshold: 0, raw: 41_310),
+            RawATA(id: 12, flags: 0x32, value: 98, worst: 98, threshold: 0, raw: 1_822),
+            RawATA(id: 177, flags: 0x13, value: 4, worst: 4, threshold: 5, raw: 2_961),
+            RawATA(id: 179, flags: 0x13, value: 100, worst: 100, threshold: 10, raw: 0),
+            RawATA(id: 181, flags: 0x32, value: 100, worst: 100, threshold: 10, raw: 0),
+            RawATA(id: 182, flags: 0x32, value: 100, worst: 100, threshold: 10, raw: 0),
+            RawATA(id: 187, flags: 0x32, value: 100, worst: 100, threshold: 0, raw: 0),
+            RawATA(id: 190, flags: 0x32, value: 62, worst: 48, threshold: 0, raw: 38),
+            RawATA(id: 199, flags: 0x3E, value: 100, worst: 100, threshold: 0, raw: 0),
+            RawATA(id: 235, flags: 0x12, value: 99, worst: 99, threshold: 0, raw: 211),
+            RawATA(id: 241, flags: 0x32, value: 99, worst: 99, threshold: 0, raw: 1_184_220_441_600),
+        ], verdictFailing: true, to: &d)
+        out.append(d)
+
+        var e = Drive(id: "demo5")
+        e.bsdName = "disk8"; e.model = "Wrenfield Pocket 1TB"; e.capacity = 1_000_204_886_016
+        e.interconnect = "USB"; e.external = true; e.solidState = true; e.volumes = ["Pocket"]
+        out.append(e)
+
+        return out
+    }
+
+    private static func hdd(hours: UInt64, realloc: UInt64, pending: UInt64, temp: UInt64) -> [RawATA] {
+        [
+            RawATA(id: 1, flags: 0x0F, value: 82, worst: 64, threshold: 44, raw: 148_220_112),
+            RawATA(id: 3, flags: 0x03, value: 91, worst: 90, threshold: 0, raw: 0),
+            RawATA(id: 4, flags: 0x32, value: 100, worst: 100, threshold: 20, raw: 318),
+            RawATA(id: 5, flags: 0x33, value: realloc > 0 ? 97 : 100, worst: realloc > 0 ? 97 : 100, threshold: 10, raw: realloc),
+            RawATA(id: 7, flags: 0x0F, value: 88, worst: 60, threshold: 45, raw: 612_004_118),
+            RawATA(id: 9, flags: 0x32, value: UInt64(100) > hours / 876 ? Int(100 - hours / 876) : 1, worst: 64, threshold: 0, raw: hours),
+            RawATA(id: 10, flags: 0x13, value: 100, worst: 100, threshold: 97, raw: 0),
+            RawATA(id: 12, flags: 0x32, value: 100, worst: 100, threshold: 20, raw: 304),
+            RawATA(id: 187, flags: 0x32, value: 100, worst: 100, threshold: 0, raw: 0),
+            RawATA(id: 188, flags: 0x32, value: 100, worst: 100, threshold: 0, raw: 0),
+            RawATA(id: 190, flags: 0x22, value: Int(100 - temp), worst: 52, threshold: 40, raw: temp),
+            RawATA(id: 193, flags: 0x32, value: 96, worst: 96, threshold: 0, raw: 8_412),
+            RawATA(id: 194, flags: 0x22, value: Int(temp), worst: 48, threshold: 0, raw: temp),
+            RawATA(id: 197, flags: 0x12, value: 100, worst: 100, threshold: 0, raw: pending),
+            RawATA(id: 198, flags: 0x10, value: 100, worst: 100, threshold: 0, raw: 0),
+            RawATA(id: 199, flags: 0x3E, value: 200, worst: 200, threshold: 0, raw: 0),
+            RawATA(id: 240, flags: 0x00, value: 100, worst: 253, threshold: 0, raw: hours * 3 / 4),
+            RawATA(id: 241, flags: 0x00, value: 100, worst: 253, threshold: 0, raw: 61_204_118_220),
+            RawATA(id: 242, flags: 0x00, value: 100, worst: 253, threshold: 0, raw: 204_118_220_441),
+        ]
+    }
+
+    static var events: [JournalEvent] {
+        let now = Date()
+        func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86_400) }
+        let hdd = "Larkspur IronVault 8TB", ssd = "Bluefinch S500 1TB"
+        return [
+            JournalEvent(date: ago(0.1), driveID: "demo4", model: ssd, text: L("État : %@ → %@", Health.warning.label, Health.failing.label), severity: .failing),
+            JournalEvent(date: ago(2), driveID: "demo3", model: hdd, text: L("%@ : %@ → %@", HealthRules.ataName(197), "0", "8"), severity: .warning),
+            JournalEvent(date: ago(9), driveID: "demo3", model: hdd, text: L("%@ : %@ → %@", HealthRules.ataName(5), "16", "24"), severity: .warning),
+            JournalEvent(date: ago(23), driveID: "demo4", model: ssd, text: L("État : %@ → %@", Health.good.label, Health.warning.label), severity: .warning),
+            JournalEvent(date: ago(31), driveID: "demo3", model: hdd, text: L("%@ : %@ → %@", HealthRules.ataName(5), "0", "16"), severity: .warning),
+            JournalEvent(date: ago(31), driveID: "demo3", model: hdd, text: L("État : %@ → %@", Health.good.label, Health.warning.label), severity: .warning),
+            JournalEvent(date: ago(120), driveID: "demo2", model: hdd, text: L("Disque détecté — état : %@", Health.good.label), severity: .good),
+            JournalEvent(date: ago(120), driveID: "demo1", model: "Wrenfield NV2 Pro 2TB", text: L("Disque détecté — état : %@", Health.good.label), severity: .good),
+        ]
+    }
+}

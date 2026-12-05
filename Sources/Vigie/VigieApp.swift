@@ -1,0 +1,227 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+@main
+struct VigieApp: App {
+    @StateObject private var store = Store.shared
+    @AppStorage("zoom") private var zoom = 1.0
+
+    init() {
+        _ = Updater.shared
+    }
+
+    var body: some Scene {
+        Window("Vigie", id: "main") {
+            ContentView()
+                .environmentObject(store)
+                .frame(minWidth: 760 * zoom, minHeight: 460 * zoom)
+        }
+        .defaultSize(width: 1040, height: 700)
+        .commands {
+            CommandGroup(replacing: .appInfo) { AboutButton() }
+            CommandGroup(after: .appInfo) {
+                Button(L("Rechercher les mises à jour…")) { Updater.shared.check() }
+            }
+            CommandGroup(after: .toolbar) {
+                Button(L("Actualiser")) { store.refresh() }
+                    .keyboardShortcut("r", modifiers: .command)
+                Divider()
+                Button(L("Agrandir")) { zoom = min(2.0, (zoom * 10).rounded() / 10 + 0.1) }
+                    .keyboardShortcut("+", modifiers: .command)
+                Button(L("Réduire")) { zoom = max(0.7, (zoom * 10).rounded() / 10 - 0.1) }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button(L("Taille réelle")) { zoom = 1.0 }
+                    .keyboardShortcut("0", modifiers: .command)
+                Divider()
+            }
+        }
+
+        Window(L("À propos de Vigie"), id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.hiddenTitleBar)
+
+        Settings {
+            SettingsView().environmentObject(store)
+        }
+
+        MenuBarExtra {
+            MenuBarContent().environmentObject(store)
+        } label: {
+            MenuBarLabel().environmentObject(store)
+        }
+    }
+}
+
+struct AboutButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button(L("À propos de Vigie")) {
+            openWindow(id: "about")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+}
+
+/// The app's glyph in the menu bar; a warning sign as soon as a disk needs attention.
+struct MenuBarLabel: View {
+    @EnvironmentObject var store: Store
+
+    static let glyph: NSImage = {
+        let image = NSImage(named: "MenuIcon") ?? NSImage(systemSymbolName: "internaldrive", accessibilityDescription: nil)!
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = true
+        return image
+    }()
+
+    var body: some View {
+        if store.worst >= .warning {
+            Image(systemName: store.worst.symbol)
+        } else {
+            Image(nsImage: Self.glyph)
+        }
+    }
+}
+
+struct MenuBarContent: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("selectedDrive") private var selected = ""
+
+    var body: some View {
+        ForEach(store.drives) { d in
+            Button {
+                selected = d.id
+                open()
+            } label: {
+                Label(line(d), systemImage: d.health.symbol)
+            }
+        }
+        if store.drives.isEmpty { Text(L("Aucun disque détecté")) }
+        Divider()
+        Button(L("Ouvrir Vigie")) { open() }
+        Button(L("Actualiser maintenant")) { store.refresh() }
+        Divider()
+        AboutButton()
+        Button(L("Rechercher les mises à jour…")) { Updater.shared.check() }
+        Divider()
+        Button(L("Quitter Vigie")) { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    private func line(_ d: Drive) -> String {
+        var s = d.model + " — " + d.health.label
+        if let t = d.temperature { s += " · " + Fmt.temperature(t) }
+        return s
+    }
+
+    private func open() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var store: Store
+    @AppStorage("zoom") private var zoom = 1.0
+    @AppStorage("refreshMinutes") private var minutes = 30
+    @AppStorage("notify") private var notify = true
+    @State private var atLogin = SMAppService.mainApp.status == .enabled
+    @State private var confirmClear = false
+
+    var body: some View {
+        let z = Z(k: zoom)
+        Form {
+            Picker(L("Relever les disques"), selection: $minutes) {
+                Text(L("toutes les 5 minutes")).tag(5)
+                Text(L("toutes les 15 minutes")).tag(15)
+                Text(L("toutes les 30 minutes")).tag(30)
+                Text(L("toutes les heures")).tag(60)
+                Text(L("toutes les 6 heures")).tag(360)
+                Text(L("à la demande seulement")).tag(0)
+            }
+            .onChange(of: minutes) { store.schedule() }
+
+            Toggle(L("Prévenir par une notification quand un disque se dégrade"), isOn: $notify)
+            Toggle(L("Ouvrir Vigie à l'ouverture de session"), isOn: $atLogin)
+                .onChange(of: atLogin) {
+                    guard !Prefs.demo else { return }
+                    do {
+                        if atLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                    } catch {
+                        atLogin = SMAppService.mainApp.status == .enabled
+                    }
+                }
+
+            LabeledContent(L("Journal")) {
+                HStack {
+                    Text(L("%d événements · %@", store.events.count, Fmt.capacity(store.journalBytes)))
+                        .foregroundStyle(.secondary)
+                    Button(L("Vider…")) { confirmClear = true }
+                        .disabled(store.events.isEmpty)
+                }
+            }
+        }
+        .font(z.font(13))
+        .formStyle(.grouped)
+        .frame(width: 520 * zoom)
+        .fixedSize(horizontal: false, vertical: true)
+        .confirmationDialog(L("Vider le journal ?"), isPresented: $confirmClear) {
+            Button(L("Vider le journal"), role: .destructive) { store.clearJournal() }
+        } message: {
+            Text(L("Les événements enregistrés seront effacés. L'état de référence de chaque disque est conservé."))
+        }
+    }
+}
+
+struct AboutView: View {
+    @AppStorage("zoom") private var zoom = 1.0
+    @Environment(\.dismiss) private var dismiss
+
+    private var version: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+    }
+
+    var body: some View {
+        let z = Z(k: zoom)
+        VStack(spacing: z(10)) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: z(112), height: z(112))
+            Text("Vigie \(version)")
+                .font(z.font(20, .semibold))
+            Text(L("Surveille la santé de vos disques, sans rien installer d'autre."))
+                .font(z.font(13))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(L("par blckdvc"))
+                .font(z.font(12))
+                .foregroundStyle(.secondary)
+            Text(L("Libre et open source — si le cœur vous en dit, offrez-moi quelques tokens :"))
+                .font(z.font(12))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, z(6))
+            Button {
+                NSWorkspace.shared.open(URL(string: "https://paypal.me/lbenh")!)
+            } label: {
+                Image(nsImage: NSImage(named: "buy-me-tokens") ?? NSImage())
+                    .resizable()
+                    .frame(width: z(179), height: z(40))
+            }
+            .buttonStyle(.plain)
+            Text(L("Inclut Sparkle, sous sa propre licence."))
+                .font(z.font(10))
+                .foregroundStyle(.tertiary)
+                .padding(.top, z(4))
+            Button("OK") { dismiss() }
+                .keyboardShortcut(.defaultAction)
+                .font(z.font(13))
+                .padding(.top, z(4))
+        }
+        .padding(z(26))
+        .frame(width: z(380))
+    }
+}

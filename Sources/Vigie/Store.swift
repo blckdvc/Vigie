@@ -1,0 +1,220 @@
+import AppKit
+import Foundation
+import Sparkle
+import UserNotifications
+
+struct JournalEvent: Codable, Identifiable {
+    var id = UUID()
+    var date: Date
+    var driveID: String
+    var model: String
+    var text: String
+    var severity: Health
+}
+
+private struct Baseline: Codable {
+    var health: Health
+    var counters: [String: UInt64]
+}
+
+private struct JournalFile: Codable {
+    var baselines: [String: Baseline] = [:]
+    var events: [JournalEvent] = []
+}
+
+@MainActor
+final class Store: ObservableObject {
+    static let shared = Store()
+
+    @Published var drives: [Drive] = []
+    @Published var events: [JournalEvent] = []
+    @Published var lastRefresh: Date?
+    @Published var refreshing = false
+    /// How long the last reading of all the drives took, in seconds.
+    @Published var lastDuration: Double?
+    @Published var journalBytes: Int64 = 0
+
+    private var baselines: [String: Baseline] = [:]
+    private var timer: Timer?
+    private var pending: DispatchWorkItem?
+
+    private static let journalURL: URL = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Vigie", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("journal.json")
+    }()
+
+    /// Worst state among the disks that report one.
+    var worst: Health {
+        drives.map(\.health).filter { $0 != .unknown }.max() ?? .unknown
+    }
+
+    private init() {
+        if Prefs.demo {
+            drives = Prefs.demoStage == "empty" ? [] : DemoData.drives
+            events = Prefs.demoStage == "empty" ? [] : DemoData.events
+            journalBytes = Prefs.demoStage == "empty" ? 0 : 1_640
+            lastRefresh = Date()
+            return
+        }
+        loadJournal()
+        refresh()
+        schedule()
+        // A disk plugged in or removed: read again, once things have settled.
+        let nc = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didWakeNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshSoon() }
+            }
+        }
+        if UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+    }
+
+    // MARK: Reading
+
+    func refresh() {
+        guard !Prefs.demo, !refreshing else { return }
+        refreshing = true
+        Task.detached(priority: .utility) {
+            let start = Date()
+            let read = SmartReader.readAll()
+            let elapsed = Date().timeIntervalSince(start)
+            await MainActor.run {
+                self.lastDuration = elapsed
+                self.drives = read
+                self.lastRefresh = Date()
+                self.refreshing = false
+                self.compare(read)
+            }
+        }
+    }
+
+    private func refreshSoon() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.refresh() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    /// (Re)arms the periodic reading from the interval chosen in the settings.
+    func schedule() {
+        timer?.invalidate()
+        timer = nil
+        guard !Prefs.demo else { return }
+        let minutes = UserDefaults.standard.object(forKey: "refreshMinutes") as? Int ?? 30
+        guard minutes > 0 else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+        t.tolerance = TimeInterval(minutes * 6)
+        timer = t
+    }
+
+    // MARK: Journal
+
+    /// Compares a reading with what was last seen of each disk — including
+    /// before the app was quit — and records what got worse.
+    private func compare(_ read: [Drive]) {
+        var new: [JournalEvent] = []
+        for d in read where d.kind != .none && d.readError == nil {
+            func add(_ text: String, _ severity: Health) {
+                new.append(JournalEvent(date: Date(), driveID: d.id, model: d.model, text: text, severity: severity))
+            }
+            if let b = baselines[d.id] {
+                if b.health != d.health {
+                    add(L("État : %@ → %@", b.health.label, d.health.label), d.health)
+                }
+                for (key, value) in d.counters.sorted(by: { $0.key < $1.key }) {
+                    if let old = b.counters[key], value > old {
+                        add(L("%@ : %@ → %@", HealthRules.counterName(key), Fmt.number(old), Fmt.number(value)), max(d.health, .warning))
+                    }
+                }
+            } else {
+                add(L("Disque détecté — état : %@", d.health.label), d.health)
+            }
+            baselines[d.id] = Baseline(health: d.health, counters: d.counters)
+        }
+        guard !new.isEmpty else { return }
+        events.insert(contentsOf: new.reversed(), at: 0)
+        saveJournal()
+        if UserDefaults.standard.object(forKey: "notify") as? Bool ?? true {
+            for e in new where e.severity >= .warning { notify(e) }
+        }
+    }
+
+    private func notify(_ e: JournalEvent) {
+        let content = UNMutableNotificationContent()
+        content.title = e.model
+        content.body = e.text
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: e.id.uuidString, content: content, trigger: nil))
+    }
+
+    private func loadJournal() {
+        guard let data = try? Data(contentsOf: Self.journalURL) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let file = try? decoder.decode(JournalFile.self, from: data) else { return }
+        baselines = file.baselines
+        events = file.events
+        journalBytes = Int64(data.count)
+    }
+
+    private func saveJournal() {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(JournalFile(baselines: baselines, events: events)) else { return }
+        try? data.write(to: Self.journalURL, options: .atomic)
+        journalBytes = Int64(data.count)
+    }
+
+    func clearJournal() {
+        guard !Prefs.demo else { return }
+        events = []
+        saveJournal()
+    }
+
+    // MARK: Report
+
+    func report(for d: Drive) -> String {
+        var lines: [String] = []
+        lines.append("\(d.model) — \(d.health.label)" + (d.score.map { " (\($0) %)" } ?? ""))
+        lines.append(L("%@ : %@", L("Numéro de série"), d.serial))
+        lines.append(L("%@ : %@", L("Micrologiciel"), d.firmware))
+        lines.append(L("%@ : %@", L("Capacité"), Fmt.capacity(d.capacity)))
+        lines.append(L("%@ : %@", L("Interface"), "\(d.interfaceLabel) · \(d.typeLabel) · \(d.bsdName)"))
+        if let t = d.temperature { lines.append(L("%@ : %@", L("Température"), Fmt.temperature(t))) }
+        if let h = d.powerOnHours { lines.append(L("%@ : %@", L("Heures de fonctionnement"), Fmt.hours(h))) }
+        if !d.issues.isEmpty {
+            lines.append("")
+            lines.append(contentsOf: d.issues.map { "⚠︎ " + $0 })
+        }
+        lines.append("")
+        for a in d.attributes {
+            if d.kind == .ata {
+                let cols = [String(a.id), a.name, "\(a.value ?? 0)", "\(a.worst ?? 0)", "\(a.threshold ?? 0)", a.rawText, a.status.label]
+                lines.append(cols.joined(separator: "\t"))
+            } else {
+                lines.append("\(a.name)\t\(a.rawText)\t\(a.status.label)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Sparkle, started only outside the demonstration mode.
+@MainActor
+final class Updater {
+    static let shared = Updater()
+    private let controller: SPUStandardUpdaterController?
+
+    private init() {
+        controller = Prefs.demo ? nil
+            : SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    }
+
+    func check() { controller?.checkForUpdates(nil) }
+}

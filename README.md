@@ -1,0 +1,155 @@
+# Vigie
+
+**Know a drive is dying before it takes your data with it.** Vigie reads the SMART health data of every drive on your Mac and tells you, in one glance, which ones are fine and which ones need attention. On a Mac with 12 drives it reads them all in 0.1 second, sits at 0.1 % CPU or less between readings, and the whole app weighs 2.8 MB.
+
+Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, kept deliberately small: no kernel extension, no helper tool, no administrator password. It talks to the drives through the SMART interfaces macOS already ships. *Vigie* is the French word for the lookout posted at the top of a ship's mast.
+
+- **One glance is enough** — every drive gets a verdict (Good, Needs attention, Failing) and a health percentage, in the window and in the menu bar.
+- **Nothing to install besides the app** — NVMe and SATA drives are read through macOS's own IOKit interfaces, without root.
+- **It tells you what changed** — a log records every counter that got worse (reallocated sectors, pending sectors, media errors…), even if it happened while Vigie was closed.
+- **It warns you** — a notification as soon as a drive degrades, and the menu bar icon turns into a warning sign.
+- **Every attribute, readable** — the full SMART table with values, worst values, thresholds and decoded raw data, in English or French.
+- **Light at rest** — one reading every 30 minutes by default, no background activity in between.
+
+![Vigie — a hard drive that needs attention, with its indicators and SMART attributes](docs/screenshot-main.png)
+
+### Support the project
+
+Free and open-source 🙂 — if you feel like it, buy me a few tokens:
+
+[![Buy me tokens](docs/buy-me-tokens.png)](https://paypal.me/lbenh)
+
+**Contents:** [Drive health](#drive-health) · [SMART attributes](#smart-attributes) · [Log and notifications](#log-and-notifications) · [Menu bar](#menu-bar) · [Zoom](#zoom) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Installation](#installation) · [Building](#building) · [Releasing](#releasing) · [Known limits](#known-limits) · [Project layout](#project-layout)
+
+## Drive health
+
+- The sidebar lists every physical drive: model, capacity, temperature, first mounted volume and a status badge. APFS containers, RAID volumes and disk images are not listed — only the hardware underneath.
+- The header shows the verdict, then capacity, type (SSD or hard drive with its rotation rate), interface, device name, serial number, firmware and the volumes that live on the drive, including volumes of a software RAID it is a member of.
+- Tiles summarise what matters: health, remaining life (SSDs), temperature, power-on time, power cycles, total data written.
+- **Failing** means the drive itself reports an imminent failure, or a pre-failure attribute has reached the manufacturer's threshold, or an NVMe critical warning is raised.
+- **Needs attention** means a counter that should stay at zero is not (reallocated, pending or uncorrectable sectors, spin retries, end-to-end errors, NVMe media errors), an SSD has used 90 % of its rated life, or the drive runs hot (50 °C for hard drives, 70 °C for SSDs).
+- The reasons are spelled out in a banner above the table.
+
+![Vigie — an SSD whose wear indicator has reached the manufacturer's threshold](docs/screenshot-failing.png)
+
+NVMe drives show their health log instead of ATA attributes:
+
+![Vigie — an NVMe SSD in good health, with its health log](docs/screenshot-nvme.png)
+
+A drive that does not hand its SMART data to macOS is still listed, with an explanation:
+
+![Vigie — a USB drive whose SMART data is unavailable](docs/screenshot-unavailable.png)
+
+When no drive is found, the window says so:
+
+![Vigie — the empty state, no drive detected](docs/screenshot-empty.png)
+
+## SMART attributes
+
+- SATA drives: identifier, name, normalised value, worst value, threshold and raw data for each attribute. Raw data is decoded where its meaning is known (hours, temperature, bytes written and read).
+- NVMe drives: the 17 fields of the SMART / Health Information log (spare capacity, life used, data units, unsafe shutdowns, media errors, time spent above the warning and critical temperatures…).
+- Every column is sortable, and column widths are remembered.
+- **Copy Report** in the toolbar puts a plain-text report of the selected drive on the clipboard.
+
+## Log and notifications
+
+- At each reading Vigie compares every drive with what it last saw of it, and records what got worse: a status change, or an increase of a watched counter.
+- The comparison also covers what happened while the app was not running: the reference state is kept on disk.
+- A notification is posted for anything at "Needs attention" level or worse.
+- The sidebar footer shows the number of drives, the number of logged events, the size of the log on disk (a single JSON file, a few kilobytes) and how long the last reading took.
+
+![Vigie — the log of a hard drive whose reallocated sectors keep growing](docs/screenshot-log.png)
+
+## Menu bar
+
+- Vigie stays in the menu bar when its window is closed. The icon is the app's glyph, replaced by a warning sign when a drive needs attention and by a stop sign when one is failing.
+- The menu lists each drive with its status and temperature (choosing one opens it in the window), then Open Vigie, Refresh Now, About, Check for Updates and Quit.
+
+## Zoom
+
+The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row heights, column widths and panel widths. The factor is remembered.
+
+![Vigie — the interface zoomed to 130 %](docs/screenshot-zoom.png)
+
+## Settings
+
+- Reading interval: every 5, 15 or 30 minutes, every hour, every 6 hours, or on demand only. Drives are also read again when a volume is mounted or unmounted and when the Mac wakes.
+- Notifications on or off.
+- Open Vigie at login.
+- Clear the log.
+
+![Vigie — the settings window](docs/screenshot-settings.png)
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘R | Read every drive now |
+| ⌘+ | Zoom in |
+| ⌘- | Zoom out |
+| ⌘0 | Actual size |
+| ⌘, | Settings |
+| ⌘Q | Quit |
+
+## macOS integration
+
+- Interface in English or French, following the system language.
+- Window size and position, column widths, zoom and selected drive are restored at launch.
+- Automatic updates through Sparkle (**Check for Updates…** in the app menu and in the menu bar menu).
+- A custom About window, opened from the app menu or by clicking the logo in the toolbar.
+
+![Vigie — the About window](docs/screenshot-about.png)
+
+## Installation
+
+1. Download `Vigie-<version>.zip` from the [latest release](https://github.com/blckdvc/Vigie/releases/latest) and move `Vigie.app` to `/Applications`.
+2. The app is signed but not notarised. On first launch macOS refuses to open it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or remove the quarantine flag: `xattr -dr com.apple.quarantine /Applications/Vigie.app`.
+3. Allow notifications when asked, if you want to be warned when a drive degrades.
+
+Vigie needs no other permission: no Full Disk Access, no administrator password. It requires an Apple Silicon Mac and macOS 14 or later.
+
+## Building
+
+```bash
+./build.sh
+open build/Vigie.app
+```
+
+- Requires the Xcode command line tools. `build.sh` compiles for arm64 with Swift Package Manager, assembles `build/Vigie.app`, embeds Sparkle (thinned to arm64) and signs everything.
+- The signing identity is read from the `IDENTITE` environment variable, else from the first line of a local `.identite` file (ignored by git), else the app gets an ad hoc signature.
+- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-detailTab journal`, `-demoStage empty`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
+- `tools/screenshots.sh` retakes every screenshot of this page from the demonstration mode; `tools/make-icon.sh` redraws the icon.
+
+## Releasing
+
+```bash
+./release.sh 0.2.0
+```
+
+Sets the version, builds, zips the app, signs the archive with the Sparkle key from the keychain, generates `appcast.xml`, tags, pushes and creates the GitHub Release. Installed copies then find the update by themselves.
+
+## Known limits
+
+- **USB enclosures are mostly out of reach.** macOS does not pass SMART commands through USB mass storage, and Vigie installs no driver to work around it. Internal drives, Thunderbolt enclosures and NVMe drives work; a few USB bridges that macOS itself exposes as SMART-capable work too.
+- **The health percentage is a heuristic**, not a manufacturer figure: it combines the margin left on life-critical attributes with a penalty for bad sectors. Trust the verdict and the reasons more than the number.
+- Vendor-specific attributes are shown with a generic name, and some raw values are packed in vendor formats that are displayed as plain numbers.
+- Reading SMART data may wake a hard drive that had spun down. Lengthen the reading interval if that matters to you.
+- No self-tests (short or extended) can be started from the app yet.
+- Apple Silicon only.
+- Memory footprint is about 50 MB with the window open: that is the cost of SwiftUI, not of the readings.
+
+## Project layout
+
+| Path | Role |
+| --- | --- |
+| `Sources/CSMART/` | C module: opens IOKit's NVMe and ATA SMART plug-in interfaces and returns the raw pages |
+| `Sources/Vigie/SmartReader.swift` | Finds physical drives in the I/O Registry, reads and parses them in parallel |
+| `Sources/Vigie/HealthRules.swift` | Attribute names, verdict, health percentage, reasons |
+| `Sources/Vigie/Store.swift` | Periodic reading, log, notifications, text report, Sparkle |
+| `Sources/Vigie/ContentView.swift` | Main window: sidebar, header, tiles, log |
+| `Sources/Vigie/AttributeTable.swift` | Sortable attribute table with remembered column widths |
+| `Sources/Vigie/VigieApp.swift` | Scenes, menus, menu bar item, settings, About window |
+| `Sources/Vigie/DemoData.swift` | Invented drives and events of the demonstration mode |
+| `Resources/` | `Info.plist`, icon, images, English and French strings |
+| `tools/` | Icon drawing, screenshot script |
+| `build.sh`, `release.sh` | Assembling and signing the app, publishing a version |

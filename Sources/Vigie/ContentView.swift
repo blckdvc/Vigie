@@ -1,0 +1,382 @@
+import AppKit
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
+    @AppStorage("zoom") private var zoom = 1.0
+    @AppStorage("selectedDrive") private var selected = ""
+    @AppStorage("detailTab") private var tab = "attributes"
+
+    private var z: Z { Z(k: zoom) }
+
+    private var current: Drive? {
+        store.drives.first { $0.id == selected } ?? store.drives.first
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar.frame(width: z(280))
+            Divider()
+            Group {
+                if let d = current {
+                    DriveDetail(drive: d, tab: $tab, events: store.events.filter { $0.driveID == d.id })
+                } else {
+                    empty
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    openWindow(id: "about")
+                } label: {
+                    HStack(spacing: z(6)) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .frame(width: z(22), height: z(22))
+                        Text("Vigie").font(z.font(14, .semibold))
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(L("À propos de Vigie"))
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Spacer()
+                Button {
+                    if let d = current {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(store.report(for: d), forType: .string)
+                    }
+                } label: {
+                    Label(L("Copier le rapport"), systemImage: "doc.on.doc")
+                }
+                .help(L("Copier le rapport du disque sélectionné"))
+                .disabled(current == nil)
+
+                Button {
+                    store.refresh()
+                } label: {
+                    Label(L("Actualiser"), systemImage: "arrow.clockwise")
+                }
+                .help(L("Relever tous les disques maintenant"))
+                .disabled(store.refreshing)
+            }
+        }
+        .background(WindowAccessor { window in
+            window.titleVisibility = .hidden
+            if Prefs.demo {
+                // Always the same size for screenshots; the real window's frame is left alone.
+                let k = max(1, UserDefaults.standard.double(forKey: "zoom"))
+                window.setContentSize(NSSize(width: 1040 * k, height: 648 * k))
+                window.center()
+            } else {
+                window.setFrameAutosaveName("VigieMain")
+            }
+        })
+        .onAppear {
+            // Screenshots of the demonstration mode are taken on an active window.
+            if Prefs.demo { NSApp.activate(ignoringOtherApps: true) }
+            if UserDefaults.standard.bool(forKey: "showAbout") { openWindow(id: "about") }
+            if UserDefaults.standard.bool(forKey: "showSettings") { openSettings() }
+        }
+    }
+
+    // MARK: Sidebar
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: z(2)) {
+                    ForEach(store.drives) { d in
+                        DriveRow(drive: d, selected: d.id == current?.id, z: z)
+                            .contentShape(Rectangle())
+                            .onTapGesture { selected = d.id }
+                    }
+                }
+                .padding(z(8))
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: z(2)) {
+                Text(L("%d disques · %d événements · %@", store.drives.count, store.events.count, Fmt.capacity(store.journalBytes)))
+                if let t = store.lastRefresh {
+                    let time = t.formatted(date: .omitted, time: .shortened)
+                    if let d = store.lastDuration {
+                        Text(L("Relevé à %@ en %@ s", time, d.formatted(.number.precision(.fractionLength(1)))))
+                    } else {
+                        Text(L("Relevé à %@", time))
+                    }
+                }
+            }
+            .font(z.font(11))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, z(12))
+            .padding(.vertical, z(8))
+        }
+        .background(.regularMaterial)
+    }
+
+    private var empty: some View {
+        VStack(spacing: z(10)) {
+            Image(systemName: "internaldrive")
+                .font(.system(size: z(44)))
+                .foregroundStyle(.tertiary)
+            Text(L("Aucun disque détecté"))
+                .font(z.font(17, .semibold))
+            Text(L("Branchez un disque : il apparaîtra ici tout seul."))
+                .font(z.font(13))
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct DriveRow: View {
+    let drive: Drive
+    let selected: Bool
+    let z: Z
+
+    var body: some View {
+        HStack(spacing: z(9)) {
+            Image(systemName: drive.symbol)
+                .font(.system(size: z(20)))
+                .foregroundStyle(selected ? .white : .secondary)
+                .frame(width: z(28))
+            VStack(alignment: .leading, spacing: z(2)) {
+                Text(drive.model)
+                    .font(z.font(13, .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(subtitle)
+                    .font(z.mono(11))
+                    .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: drive.health.symbol)
+                .font(.system(size: z(14)))
+                .foregroundStyle(selected ? .white : drive.health.color)
+                .help(drive.health.label)
+        }
+        .padding(.horizontal, z(8))
+        .padding(.vertical, z(6))
+        .foregroundStyle(selected ? .white : .primary)
+        .background(RoundedRectangle(cornerRadius: z(7)).fill(selected ? Color.accentColor : .clear))
+    }
+
+    private var subtitle: String {
+        var parts = [Fmt.capacity(drive.capacity)]
+        if let t = drive.temperature { parts.append(Fmt.temperature(t)) }
+        if let v = drive.volumes.first { parts.append(v) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: Detail
+
+struct DriveDetail: View {
+    let drive: Drive
+    @Binding var tab: String
+    let events: [JournalEvent]
+    @AppStorage("zoom") private var zoom = 1.0
+
+    private var z: Z { Z(k: zoom) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: z(14)) {
+            header
+            if drive.kind == .none || drive.readError != nil {
+                unavailable
+                Spacer()
+            } else {
+                tiles
+                if !drive.issues.isEmpty { issues }
+                Picker("", selection: $tab) {
+                    Text(L("Attributs (%d)", drive.attributes.count)).tag("attributes")
+                    Text(L("Journal (%d)", events.count)).tag("journal")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: z(300))
+                .controlSize(zoom > 1.25 ? .large : .regular)
+
+                if tab == "journal" {
+                    journal
+                } else {
+                    AttributeTable(rows: drive.attributes, nvme: drive.kind == .nvme, zoom: zoom)
+                        .id(drive.kind)
+                        .clipShape(RoundedRectangle(cornerRadius: z(8)))
+                        .overlay(RoundedRectangle(cornerRadius: z(8)).stroke(.separator))
+                }
+            }
+        }
+        .padding(z(18))
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: z(14)) {
+            Image(systemName: drive.health.symbol)
+                .font(.system(size: z(40)))
+                .foregroundStyle(drive.health.color)
+            VStack(alignment: .leading, spacing: z(3)) {
+                Text(drive.model)
+                    .font(z.font(20, .semibold))
+                    .textSelection(.enabled)
+                Text(drive.health == .unknown ? L("État inconnu") : L("État : %@", drive.health.label))
+                    .font(z.font(13, .medium))
+                    .foregroundStyle(drive.health.color)
+                Text(details)
+                    .font(z.font(12))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                if !drive.volumes.isEmpty {
+                    Text(L("Volumes : %@", drive.volumes.joined(separator: ", ")))
+                        .font(z.font(12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    private var details: String {
+        var parts = [Fmt.capacity(drive.capacity), drive.typeLabel, drive.interfaceLabel, drive.bsdName]
+        if !drive.serial.isEmpty { parts.append(L("n° de série %@", drive.serial)) }
+        if !drive.firmware.isEmpty { parts.append(L("micrologiciel %@", drive.firmware)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var unavailable: some View {
+        VStack(alignment: .leading, spacing: z(6)) {
+            Text(L("Données SMART indisponibles"))
+                .font(z.font(14, .semibold))
+            Text(drive.readError.map { L("La lecture a échoué (%@).", $0) }
+                 ?? L("Ce disque n'expose pas ses données SMART à macOS. C'est le cas de la plupart des boîtiers USB ; en Thunderbolt ou en interne, elles sont lues directement."))
+                .font(z.font(13))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(z(14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: z(10)).fill(.quaternary.opacity(0.5)))
+    }
+
+    private var tiles: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: z(108)), spacing: z(10))], spacing: z(10)) {
+            if let s = drive.score {
+                Tile(title: L("Santé"), value: "\(s) %", fraction: Double(s) / 100, color: drive.health.color, z: z)
+            }
+            if let life = drive.lifeLeft {
+                Tile(title: L("Durée de vie restante"), value: "\(life) %", fraction: Double(life) / 100,
+                     color: life > 20 ? .green : (life > 5 ? .orange : .red), z: z)
+            }
+            if let t = drive.temperature {
+                let limit = drive.solidState ? HealthRules.ssdWarmLimit : HealthRules.hddWarmLimit
+                Tile(title: L("Température"), value: Fmt.temperature(t), fraction: nil,
+                     color: t >= limit ? .orange : .primary, z: z)
+            }
+            if let h = drive.powerOnHours {
+                Tile(title: L("Fonctionnement"), value: Fmt.duration(h), fraction: nil, color: .primary, z: z)
+            }
+            if let c = drive.powerCycles {
+                Tile(title: L("Cycles d'alimentation"), value: Fmt.number(c), fraction: nil, color: .primary, z: z)
+            }
+            if let w = drive.bytesWritten, w > 0 {
+                Tile(title: L("Total écrit"), value: Fmt.bytes(w), fraction: nil, color: .primary, z: z)
+            }
+        }
+    }
+
+    private var issues: some View {
+        VStack(alignment: .leading, spacing: z(4)) {
+            ForEach(drive.issues, id: \.self) { issue in
+                Label(issue, systemImage: "exclamationmark.triangle.fill")
+                    .font(z.font(12))
+                    .symbolRenderingMode(.multicolor)
+            }
+        }
+        .padding(z(10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: z(8)).fill(drive.health.color.opacity(0.12)))
+    }
+
+    private var journal: some View {
+        Group {
+            if events.isEmpty {
+                Text(L("Aucun événement pour ce disque."))
+                    .font(z.font(13))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(events) { e in
+                    HStack(spacing: z(10)) {
+                        Image(systemName: e.severity.symbol)
+                            .foregroundStyle(e.severity.color)
+                            .font(.system(size: z(13)))
+                        Text(e.text).font(z.font(13))
+                        Spacer()
+                        Text(e.date.formatted(date: .abbreviated, time: .shortened))
+                            .font(z.mono(12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, z(2))
+                }
+                .listStyle(.inset(alternatesRowBackgrounds: true))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: z(8)))
+        .overlay(RoundedRectangle(cornerRadius: z(8)).stroke(.separator))
+    }
+}
+
+struct Tile: View {
+    let title: String
+    let value: String
+    let fraction: Double?
+    let color: Color
+    let z: Z
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: z(4)) {
+            Text(title)
+                .font(z.font(11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(z.mono(17, .semibold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if let fraction {
+                ProgressView(value: max(0, min(1, fraction)))
+                    .tint(color)
+                    .scaleEffect(x: 1, y: zoom, anchor: .center)
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(z(10))
+        .frame(maxWidth: .infinity, minHeight: z(64), alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: z(8)).fill(.quaternary.opacity(0.5)))
+    }
+
+    private var zoom: CGFloat { z.k }
+}
+
+/// Gives access to the NSWindow that hosts a SwiftUI view.
+struct WindowAccessor: NSViewRepresentable {
+    let configure: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            if let window = view.window { configure(window) }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
