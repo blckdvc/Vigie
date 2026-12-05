@@ -97,6 +97,8 @@ struct ContentView: View {
         .onAppear {
             // Screenshots of the demonstration mode are taken on an active window.
             if Prefs.demo { NSApp.activate(ignoringOtherApps: true) }
+            // A background reading skipped SoftRAID's details: fetch them now that there is a window.
+            if !store.lastFull { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.refresh() } }
             if UserDefaults.standard.bool(forKey: "showAbout") { openWindow(id: "about") }
             if UserDefaults.standard.bool(forKey: "showSettings") { openSettings() }
         }

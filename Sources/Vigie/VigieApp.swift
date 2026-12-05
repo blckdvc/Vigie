@@ -4,14 +4,26 @@ import SwiftUI
 
 @main
 struct VigieApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = Store.shared
     @AppStorage("zoom") private var zoom = 1.0
 
     init() {
+        // Started in the menu bar: macOS must not bring back the window of the last session.
+        if !Prefs.demo && UserDefaults.standard.bool(forKey: "startInMenuBar") {
+            UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "NSQuitAlwaysKeepsWindows")
+        }
         _ = Updater.shared
     }
 
     var body: some Scene {
+        mainWindow.launchHidden(!Prefs.demo && UserDefaults.standard.bool(forKey: "startInMenuBar"))
+        others
+    }
+
+    private var mainWindow: some Scene {
         Window("Vigie", id: "main") {
             ContentView()
                 .environmentObject(store)
@@ -37,6 +49,9 @@ struct VigieApp: App {
             }
         }
 
+    }
+
+    @SceneBuilder private var others: some Scene {
         Window(L("À propos de Vigie"), id: "about") {
             AboutView()
         }
@@ -51,6 +66,29 @@ struct VigieApp: App {
             MenuBarContent().environmentObject(store)
         } label: {
             MenuBarLabel().environmentObject(store)
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static let openMain = Notification.Name("VigieOpenMain")
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { NotificationCenter.default.post(name: Self.openMain, object: nil) }
+        return flag
+    }
+}
+
+extension Scene {
+    /// Leaves the window closed at launch (macOS 15 and later), so the app
+    /// starts in the menu bar without ever building its window.
+    func launchHidden(_ hidden: Bool) -> some Scene {
+        if #available(macOS 15, *) {
+            // Without the second line macOS reopens a window that was open at the last quit.
+            return self.defaultLaunchBehavior(hidden ? .suppressed : .automatic)
+                .restorationBehavior(hidden ? .disabled : .automatic)
+        } else {
+            return self
         }
     }
 }
@@ -91,9 +129,17 @@ struct MenuBarLabel: View {
         return image
     }
 
+    @Environment(\.openWindow) private var openWindow
+
     var body: some View {
         Image(nsImage: Self.icon(for: store.worst))
             .help(store.worst.label)
+            // The only view alive while the window is closed: it opens the
+            // window when the app is clicked in the Dock or opened again.
+            .onReceive(NotificationCenter.default.publisher(for: AppDelegate.openMain)) { _ in
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }
     }
 }
 
@@ -154,6 +200,7 @@ struct SettingsView: View {
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var confirmClear = false
     @AppStorage("useSoftRAID") private var useSoftRAID = true
+    @AppStorage("startInMenuBar") private var startInMenuBar = false
 
     private var softraidInstalled: Bool { Prefs.demo || RaidReader.tool != nil }
 
@@ -180,6 +227,19 @@ struct SettingsView: View {
                         atLogin = SMAppService.mainApp.status == .enabled
                     }
                 }
+
+            if #available(macOS 15, *) {
+                Section {
+                    Toggle(L("Démarrer dans la barre de menus, sans ouvrir la fenêtre"), isOn: $startInMenuBar)
+                } footer: {
+                    Text(L("Vigie occupe alors près de deux fois moins de mémoire tant que sa fenêtre n'a pas été ouverte."))
+                        .font(z.font(11))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
 
             Section {
                 Toggle(L("Compléter les volumes RAID avec SoftRAID"), isOn: $useSoftRAID)

@@ -39,6 +39,8 @@ final class Store: ObservableObject {
     @Published var lastDuration: Double?
     @Published var journalBytes: Int64 = 0
 
+    /// False when the last reading was a background one, without SoftRAID's details.
+    private(set) var lastFull = true
     private var baselines: [String: Baseline] = [:]
     private var timer: Timer?
     private var pending: DispatchWorkItem?
@@ -85,10 +87,12 @@ final class Store: ObservableObject {
     func refresh() {
         guard !Prefs.demo, !refreshing else { return }
         refreshing = true
+        // Nobody looks at the details while the window is closed.
+        let full = NSApp.windows.contains { $0.isVisible && $0.frameAutosaveName == "VigieMain" }
         Task.detached(priority: .utility) {
             let start = Date()
             // The RAID tool is a separate process: let it run while the drives are read.
-            let raidTask = Task.detached(priority: .utility) { RaidReader.readAll() }
+            let raidTask = Task.detached(priority: .utility) { RaidReader.readAll(full: full) }
             let read = SmartReader.readAll()
             let (volumes, log) = await raidTask.value
             let elapsed = Date().timeIntervalSince(start)
@@ -97,7 +101,8 @@ final class Store: ObservableObject {
                 self.drives = read
                 let resolved = self.resolve(volumes)
                 self.raids = resolved
-                self.raidLog = log
+                if full { self.raidLog = log }
+                self.lastFull = full
                 self.lastRefresh = Date()
                 self.refreshing = false
                 self.compare(read, resolved)

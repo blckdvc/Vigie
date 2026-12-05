@@ -217,3 +217,5 @@
 "Ajoute l'état exact du volume, sa dernière validation, ses réglages, les compteurs de chaque disque membre et le journal de SoftRAID. Le relevé prend alors deux à trois secondes. Sans cette option, Vigie lit le pilote intégré à macOS." = "Adds the exact state of the volume, its last validation, its settings, the counters of each member drive and SoftRAID's log. A reading then takes two to three seconds. Without this option, Vigie reads the driver built into macOS.";
 "SoftRAID n'est pas installé sur ce Mac : Vigie lit le pilote intégré à macOS." = "SoftRAID is not installed on this Mac: Vigie reads the driver built into macOS.";
 "Validation" = "Last validated";
+"Démarrer dans la barre de menus, sans ouvrir la fenêtre" = "Start in the menu bar, without opening the window";
+"Vigie occupe alors près de deux fois moins de mémoire tant que sa fenêtre n'a pas été ouverte." = "Vigie then uses about half the memory until its window is first opened.";

@@ -100,7 +100,9 @@ enum RaidReader {
     /// The option of the settings; on by default.
     static var enabled: Bool { Prefs.flag("useSoftRAID", default: true) }
 
-    static func readAll() -> (volumes: [RaidVolume], log: [RaidLogLine]) {
+    /// `full` adds the counters of each member disk and SoftRAID's log, which
+    /// cost a process per disk: only worth it when the window is there to show them.
+    static func readAll(full: Bool) -> (volumes: [RaidVolume], log: [RaidLogLine]) {
         var volumes = SmartReader.raidVolumes()
         guard !volumes.isEmpty, enabled, let tool else { return (volumes, []) }
         let described = parse(run(tool, ["volume", "all", "info"]))
@@ -123,6 +125,7 @@ enum RaidReader {
                 }
             }
         }
+        guard full else { return (volumes, []) }
         // SoftRAID's counters for each member disk, all disks asked at once.
         let disks = Array(Set(volumes.filter(\.detailed).flatMap { $0.members.map(\.bsdName) }))
         var counters = [String: (UInt64?, UInt64?)]()
@@ -418,7 +421,7 @@ struct RaidDetail: View {
     }
 
     private var softraidLog: some View {
-        List(log) { line in
+        Rows(items: log, z: z) { line in
             HStack(alignment: .firstTextBaseline, spacing: z(10)) {
                 Image(systemName: line.alarming ? "exclamationmark.triangle.fill" : "circle.fill")
                     .foregroundStyle(line.alarming ? Color.orange : Color.secondary.opacity(0.4))
@@ -438,13 +441,12 @@ struct RaidDetail: View {
             }
             .padding(.vertical, z(1))
         }
-        .listStyle(.inset(alternatesRowBackgrounds: true))
         .clipShape(RoundedRectangle(cornerRadius: z(8)))
         .overlay(RoundedRectangle(cornerRadius: z(8)).stroke(.separator))
     }
 
     private var members: some View {
-        List(raid.members, id: \.self) { m in
+        Rows(items: raid.members, z: z) { m in
             let drive = drives.first { $0.bsdName == m.bsdName }
             HStack(spacing: z(10)) {
                 Image(systemName: (drive?.health ?? .unknown).symbol)
@@ -474,9 +476,32 @@ struct RaidDetail: View {
             .onTapGesture { if let drive { select(drive.id) } }
             .help(L("Afficher ce disque"))
         }
-        .listStyle(.inset(alternatesRowBackgrounds: true))
         .clipShape(RoundedRectangle(cornerRadius: z(8)))
         .overlay(RoundedRectangle(cornerRadius: z(8)).stroke(.separator))
+    }
+}
+
+/// A plain scrolling list with alternating rows. SwiftUI's own `List` asks
+/// the window server for a 385 MB surface each time it appears; this does not.
+struct Rows<Item, Row: View>: View {
+    let items: [Item]
+    let z: Z
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                    row(item)
+                        .padding(.horizontal, z(12))
+                        .padding(.vertical, z(4))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(i % 2 == 1 ? Color.primary.opacity(0.04) : Color.clear)
+                }
+            }
+            .padding(.vertical, z(4))
+        }
+        .background(Color(nsColor: .textBackgroundColor))
     }
 }
 
@@ -492,7 +517,7 @@ struct JournalList: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(events) { e in
+                Rows(items: events, z: z) { e in
                     HStack(spacing: z(10)) {
                         Image(systemName: e.severity.symbol)
                             .foregroundStyle(e.severity.color)
@@ -505,7 +530,6 @@ struct JournalList: View {
                     }
                     .padding(.vertical, z(2))
                 }
-                .listStyle(.inset(alternatesRowBackgrounds: true))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: z(8)))
