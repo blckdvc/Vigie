@@ -201,6 +201,15 @@ struct SettingsView: View {
     @State private var confirmClear = false
     @AppStorage("useSoftRAID") private var useSoftRAID = true
     @AppStorage("startInMenuBar") private var startInMenuBar = false
+    @AppStorage("keepAwake") private var keepAwake = false
+    @AppStorage("keepAwakeSeconds") private var keepAwakeSeconds = 60
+
+    private var keepAwakeNote: String {
+        let base = L("Vigie relit un petit fichier caché (.vigie-keepawake) sur chaque volume d'un disque dur, tant que le clavier ou la souris ont servi dans les 10 dernières minutes. Les SSD ne sont pas concernés.")
+        guard keepAwake else { return base }
+        let n = Prefs.demo ? 2 : store.keepAwakeTargets.count
+        return base + " " + L("Volumes tenus éveillés : %d.", n)
+    }
 
     private var softraidInstalled: Bool { Prefs.demo || RaidReader.tool != nil }
 
@@ -227,6 +236,27 @@ struct SettingsView: View {
                         atLogin = SMAppService.mainApp.status == .enabled
                     }
                 }
+
+            Section {
+                Toggle(L("Empêcher la mise en veille des disques durs quand j'utilise le Mac"), isOn: $keepAwake)
+                    .onChange(of: keepAwake) { store.updateKeepAwake() }
+                if keepAwake {
+                    Picker(L("Solliciter les disques"), selection: $keepAwakeSeconds) {
+                        Text(L("toutes les 30 secondes")).tag(30)
+                        Text(L("toutes les minutes")).tag(60)
+                        Text(L("toutes les 2 minutes")).tag(120)
+                        Text(L("toutes les 5 minutes")).tag(300)
+                    }
+                    .onChange(of: keepAwakeSeconds) { store.updateKeepAwake() }
+                }
+            } footer: {
+                Text(keepAwakeNote)
+                    .font(z.font(11))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if #available(macOS 15, *) {
                 Section {

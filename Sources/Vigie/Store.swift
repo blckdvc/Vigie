@@ -41,6 +41,7 @@ final class Store: ObservableObject {
 
     /// False when the last reading was a background one, without SoftRAID's details.
     private(set) var lastFull = true
+    private var mountPaths: [String: String] = [:]
     private var baselines: [String: Baseline] = [:]
     private var timer: Timer?
     private var pending: DispatchWorkItem?
@@ -95,6 +96,7 @@ final class Store: ObservableObject {
             let raidTask = Task.detached(priority: .utility) { RaidReader.readAll(full: full) }
             let read = SmartReader.readAll()
             let (volumes, log) = await raidTask.value
+            let paths = SmartReader.mountPaths()
             let elapsed = Date().timeIntervalSince(start)
             await MainActor.run {
                 self.lastDuration = elapsed
@@ -105,6 +107,8 @@ final class Store: ObservableObject {
                 self.lastFull = full
                 self.lastRefresh = Date()
                 self.refreshing = false
+                self.mountPaths = paths
+                self.updateKeepAwake()
                 self.compare(read, resolved)
             }
         }
@@ -115,6 +119,33 @@ final class Store: ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.refresh() }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    /// Volumes that live on hard drives, to be kept from sleeping: RAID
+    /// volumes with a spinning member first, then the volumes of single drives.
+    var keepAwakeTargets: [KeepAwake.Target] {
+        var out: [KeepAwake.Target] = []
+        var taken: Set<String> = []
+        func add(_ bsd: String, wide: Bool) {
+            guard let path = mountPaths[bsd], path != "/", !taken.contains(path) else { return }
+            taken.insert(path)
+            out.append(KeepAwake.Target(path: path, wide: wide))
+        }
+        for r in raids {
+            let spinning = r.members.contains { m in drives.first { $0.bsdName == m.bsdName }.map { !$0.solidState } ?? false }
+            guard spinning else { continue }
+            for p in r.partitions where p.mounted { add(p.bsdName, wide: true) }
+        }
+        let raidDevices = Set(raids.flatMap { $0.partitions.map(\.bsdName) + [$0.bsdName] })
+        for d in drives where !d.solidState {
+            for p in d.partitions where p.mounted && !raidDevices.contains(p.bsdName) { add(p.bsdName, wide: false) }
+        }
+        return out
+    }
+
+    func updateKeepAwake() {
+        guard !Prefs.demo else { return }
+        KeepAwake.shared.update(targets: keepAwakeTargets)
     }
 
     /// (Re)arms the periodic reading from the interval chosen in the settings.

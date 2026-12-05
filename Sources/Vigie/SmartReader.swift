@@ -254,6 +254,9 @@ enum SmartReader {
         return out
     }
 
+    /// Where each mounted device is mounted, by BSD name.
+    static func mountPaths() -> [String: String] { mountTable().mapValues(\.path) }
+
     /// Names of the mounted volumes, by BSD name of their device.
     private static func mountedVolumes() -> [String: String] {
         mountTable().mapValues(\.name)

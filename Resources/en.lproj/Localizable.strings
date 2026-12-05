@@ -219,3 +219,11 @@
 "Validation" = "Last validated";
 "Démarrer dans la barre de menus, sans ouvrir la fenêtre" = "Start in the menu bar, without opening the window";
 "Vigie occupe alors près de deux fois moins de mémoire tant que sa fenêtre n'a pas été ouverte." = "Vigie then uses about half the memory until its window is first opened.";
+"Empêcher la mise en veille des disques durs quand j'utilise le Mac" = "Keep hard drives from sleeping while I use the Mac";
+"Solliciter les disques" = "Read from the drives";
+"toutes les 30 secondes" = "every 30 seconds";
+"toutes les minutes" = "every minute";
+"toutes les 2 minutes" = "every 2 minutes";
+"toutes les 5 minutes" = "every 5 minutes";
+"Vigie relit un petit fichier caché (.vigie-keepawake) sur chaque volume d'un disque dur, tant que le clavier ou la souris ont servi dans les 10 dernières minutes. Les SSD ne sont pas concernés." = "Vigie reads a small hidden file (.vigie-keepawake) again on each volume of a hard drive, as long as the keyboard or mouse were used in the last 10 minutes. SSDs are left alone.";
+"Volumes tenus éveillés : %d." = "Volumes kept awake: %d.";
