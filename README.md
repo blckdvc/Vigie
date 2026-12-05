@@ -10,7 +10,7 @@ Vigie is a native Apple Silicon take on drive-health utilities such as DriveDx, 
 - **It warns you** — a notification as soon as a drive degrades, and the dot on the menu bar icon turns orange or red.
 - **RAID volumes too** — SoftRAID volumes, their member drives and their I/O errors, read from the driver built into macOS: SoftRAID itself does not have to be installed.
 - **Every attribute, readable** — the full SMART table with values, worst values, thresholds and decoded raw data, in English or French.
-- **Drives that stay awake while you work** — optionally keeps hard drives from spinning down as long as you are at the keyboard, so the Finder never waits for a sleeping disk.
+- **Drives that stay awake while you work** — optionally keeps the drives you choose from spinning down as long as you are at the keyboard, so the Finder never waits for a sleeping disk.
 - **Light at rest** — one reading every 30 minutes by default, no background activity in between, about 30 MB of memory when started in the menu bar.
 
 ![Vigie — a hard drive that needs attention, with its indicators and SMART attributes](docs/screenshot-main.png)
@@ -90,10 +90,10 @@ When no drive is found, the window says so:
 
 Some hard drives, NAS models above all, park themselves after a few idle minutes on their own; the next access then waits several seconds for them to spin up, and the Finder or a download freezes meanwhile.
 
-- Turn on **Keep hard drives from sleeping while I use the Mac** in the settings. Vigie then reads a small hidden file, `.vigie-keepawake`, on each volume of a hard drive, every 30 seconds to 5 minutes (one minute by default), straight from the disk with the cache bypassed.
-- On a RAID volume the file is 32 MB, so that each reading reaches every member drive; on a single drive it is 1 MB.
+- Turn on **Keep chosen drives from sleeping while I use the Mac** in the settings and tick the drives concerned; nothing is ticked at first. Vigie then reads a small hidden file, `.vigie-keepawake`, on each volume of those drives, every 30 seconds to 5 minutes (one minute by default), straight from the disk with the cache bypassed.
+- A RAID volume is ticked as a whole: its file is 32 MB, so that each reading reaches every member drive. On a single drive the file is 1 MB.
 - It only happens while you are there: after 10 minutes without keyboard or mouse activity Vigie stops, and the drives go to sleep as usual.
-- SSDs and the startup volume are left alone. Turning the option off deletes the files.
+- Only drives with a mounted volume are offered, and never the startup volume. Unticking a drive, or turning the option off, deletes its file.
 - macOS has its own timer too: if *Put hard disks to sleep when possible* is on in System Settings → Energy, turn it off (or run `sudo pmset -a disksleep 0`).
 
 ## Menu bar
@@ -111,8 +111,8 @@ The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row he
 
 - Reading interval: every 5, 15 or 30 minutes, every hour, every 6 hours, or on demand only. Drives are also read again when a volume is mounted or unmounted and when the Mac wakes.
 - Notifications on or off.
-- Keep hard drives from sleeping while the Mac is in use, and how often to read from them.
-- Start in the menu bar, without opening the window (macOS 15 and later): the app then uses about 30 MB instead of 50 to 65 until the window is first opened.
+- Keep chosen drives from sleeping while the Mac is in use: which drives, and how often to read from them.
+- Start in the menu bar, without opening the window (macOS 15 and later): the app then uses about 30 MB instead of 50 until the window is first opened.
 - Complete RAID volumes with SoftRAID, when it is installed.
 - Open Vigie at login.
 - Clear the log.
@@ -176,8 +176,8 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 - RAID support is limited to SoftRAID volumes; Apple RAID sets are not shown as such, and no validation or rebuild can be started from Vigie. Without SoftRAID installed, the state of a volume is deduced from its member drives and the driver's error counters: a rebuild in progress or an out-of-sync mirror is not told apart from a normal volume.
 - No self-tests (short or extended) can be started from the app yet.
 - Apple Silicon only.
-- Memory footprint is 50 to 65 MB once the window has been opened, about 30 MB when the app was started in the menu bar and the window never opened: that is the cost of SwiftUI, not of the readings. Closing the window does not give the memory back.
-- Keeping drives awake needs a mounted, writable volume on the drive; a drive with no such volume cannot be kept awake.
+- Memory footprint is about 50 MB once the window has been opened, about 30 MB when the app was started in the menu bar and the window never opened: that is the cost of SwiftUI, not of the readings. Closing the window gives back very little of it; only a restart in the menu bar does.
+- Keeping a drive awake needs a mounted, writable volume on it; on a volume Vigie cannot write to (a Time Machine disk, for instance) ticking the drive has no effect.
 
 ## Project layout
 

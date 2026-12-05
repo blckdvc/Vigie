@@ -121,31 +121,52 @@ final class Store: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
 
-    /// Volumes that live on hard drives, to be kept from sleeping: RAID
-    /// volumes with a spinning member first, then the volumes of single drives.
-    var keepAwakeTargets: [KeepAwake.Target] {
-        var out: [KeepAwake.Target] = []
-        var taken: Set<String> = []
-        func add(_ bsd: String, wide: Bool) {
-            guard let path = mountPaths[bsd], path != "/", !taken.contains(path) else { return }
-            taken.insert(path)
-            out.append(KeepAwake.Target(path: path, wide: wide))
-        }
+    /// What can be kept from sleeping: each RAID volume as a whole (a read
+    /// on it reaches all its member disks), then each drive that is not part
+    /// of one and holds a mounted volume other than the startup one.
+    struct KeepAwakeChoice: Identifiable {
+        let id: String
+        let title: String
+        let detail: String
+        let targets: [KeepAwake.Target]
+    }
+
+    var keepAwakeChoices: [KeepAwakeChoice] {
+        func path(_ bsd: String) -> String? { Prefs.demo ? "/Volumes/" + bsd : mountPaths[bsd] }
+        var out: [KeepAwakeChoice] = []
+        var memberDisks: Set<String> = []
         for r in raids {
-            let spinning = r.members.contains { m in drives.first { $0.bsdName == m.bsdName }.map { !$0.solidState } ?? false }
-            guard spinning else { continue }
-            for p in r.partitions where p.mounted { add(p.bsdName, wide: true) }
+            memberDisks.formUnion(r.members.map(\.bsdName))
+            let targets = r.partitions.filter(\.mounted).compactMap { path($0.bsdName) }.filter { $0 != "/" }
+                .map { KeepAwake.Target(path: $0, wide: true) }
+            guard !targets.isEmpty else { continue }
+            out.append(KeepAwakeChoice(id: r.key, title: r.name,
+                                       detail: [r.level, L("%d disques", r.members.count), Fmt.capacity(r.total)].joined(separator: " · "),
+                                       targets: targets))
         }
-        let raidDevices = Set(raids.flatMap { $0.partitions.map(\.bsdName) + [$0.bsdName] })
-        for d in drives where !d.solidState {
-            for p in d.partitions where p.mounted && !raidDevices.contains(p.bsdName) { add(p.bsdName, wide: false) }
+        for d in drives where !memberDisks.contains(d.bsdName) && !(Prefs.demo && !d.external) {
+            let volumes = d.partitions.filter(\.mounted)
+            let targets = volumes.compactMap { path($0.bsdName) }.filter { $0 != "/" }
+                .map { KeepAwake.Target(path: $0, wide: false) }
+            guard !targets.isEmpty else { continue }
+            out.append(KeepAwakeChoice(id: d.id, title: d.model,
+                                       detail: [d.typeLabel, Fmt.capacity(d.capacity), volumes.map(\.name).joined(separator: ", ")].joined(separator: " · "),
+                                       targets: targets))
         }
         return out
     }
 
+    /// The choices ticked in the settings.
+    static var keepAwakeChosen: Set<String> {
+        Set((UserDefaults.standard.string(forKey: "keepAwakeChosen") ?? "").split(separator: "\n").map(String.init))
+    }
+
     func updateKeepAwake() {
         guard !Prefs.demo else { return }
-        KeepAwake.shared.update(targets: keepAwakeTargets)
+        let chosen = Self.keepAwakeChosen
+        let choices = keepAwakeChoices
+        KeepAwake.shared.update(targets: choices.filter { chosen.contains($0.id) }.flatMap(\.targets),
+                                all: choices.flatMap(\.targets))
     }
 
     /// (Re)arms the periodic reading from the interval chosen in the settings.

@@ -7,7 +7,7 @@ import Foundation
 /// minutes on their own, and every access then waits for them to spin up
 /// again. Vigie cannot change that timer, but it can keep it from running
 /// out: at a regular interval it reads a small hidden file on each volume
-/// of a hard drive, straight from the disk, cache bypassed. It stops as soon
+/// of the drives chosen in the settings, straight from the disk, cache bypassed. It stops as soon
 /// as the keyboard and mouse have been idle for a while, so the drives still
 /// sleep when nobody is there.
 final class KeepAwake {
@@ -33,19 +33,20 @@ final class KeepAwake {
     private var targets: [Target] = []
     private var created: Set<String> = []
 
-    /// Called after each reading and when the settings change.
-    func update(targets wanted: [Target]) {
+    /// Called after each reading and when the settings change. `all` lists
+    /// every volume that could be chosen, so that files left on volumes that
+    /// are no longer kept awake get removed.
+    func update(targets wanted: [Target], all: [Target]) {
         let on = Self.enabled
         let seconds = Self.seconds
         queue.async {
             let new = on ? wanted : []
-            // Volumes that are no longer kept awake get their file removed.
-            for old in self.targets where !new.contains(old) { self.remove(old) }
-            // Switched off, or off at launch after a session that had it on: one
-            // clean-up, not one per reading, which would itself wake the drives.
-            if !on && (self.wasOn || !self.cleaned) { for t in wanted { self.remove(t) } }
-            if !wanted.isEmpty { self.cleaned = true }
-            self.wasOn = on
+            // One clean-up when a volume stops being kept awake and one at
+            // launch, not one per reading, which would itself wake the drives.
+            for t in Set(all + self.targets) where !new.contains(t) && (self.targets.contains(t) || !self.cleaned) {
+                self.remove(t)
+            }
+            if !all.isEmpty { self.cleaned = true }
             let changed = new != self.targets
             self.targets = new
             guard changed || self.timer == nil || seconds != self.armed else { return }
@@ -54,7 +55,6 @@ final class KeepAwake {
     }
 
     private var armed = 0
-    private var wasOn = false
     private var cleaned = false
 
     private func arm(_ seconds: Int) {

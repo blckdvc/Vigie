@@ -92,6 +92,12 @@ struct ContentView: View {
                 window.center()
             } else {
                 window.setFrameAutosaveName("VigieMain")
+                // No session restoration: macOS would keep a snapshot of the
+                // window (11 MB at this size) on top of the frame saved above.
+                window.isRestorable = false
+                // `-closeWindowAfter 20` closes the window by itself, to measure what closing gives back.
+                let delay = UserDefaults.standard.double(forKey: "closeWindowAfter")
+                if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { window.close() } }
             }
         })
         .onAppear {

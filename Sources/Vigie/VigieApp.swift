@@ -25,7 +25,7 @@ struct VigieApp: App {
 
     private var mainWindow: some Scene {
         Window("Vigie", id: "main") {
-            ContentView()
+            MainContent()
                 .environmentObject(store)
                 .frame(minWidth: 760 * zoom, minHeight: 460 * zoom)
         }
@@ -66,6 +66,36 @@ struct VigieApp: App {
             MenuBarContent().environmentObject(store)
         } label: {
             MenuBarLabel().environmentObject(store)
+        }
+    }
+}
+
+/// The content of the main window, taken down while the window is closed:
+/// SwiftUI otherwise keeps every view of a closed window alive.
+struct MainContent: View {
+    @State private var shown = true
+
+    private static func isMain(_ note: Notification) -> Bool {
+        (note.object as? NSWindow)?.identifier?.rawValue.hasPrefix("main") == true
+    }
+
+    var body: some View {
+        Group {
+            if shown { ContentView() } else { Color.clear }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            guard Self.isMain(note) else { return }
+            shown = false
+            // Then hand the freed memory back to the system.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                if !shown { malloc_zone_pressure_relief(nil, 0) }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            if Self.isMain(note) { shown = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+            if Self.isMain(note), (note.object as? NSWindow)?.isVisible == true { shown = true }
         }
     }
 }
@@ -203,12 +233,21 @@ struct SettingsView: View {
     @AppStorage("startInMenuBar") private var startInMenuBar = false
     @AppStorage("keepAwake") private var keepAwake = false
     @AppStorage("keepAwakeSeconds") private var keepAwakeSeconds = 60
+    @AppStorage("keepAwakeChosen") private var keepAwakeChosen = ""
+
+    private func chosen(_ id: String) -> Binding<Bool> {
+        Binding {
+            keepAwakeChosen.split(separator: "\n").contains(Substring(id))
+        } set: { on in
+            var set = Set(keepAwakeChosen.split(separator: "\n").map(String.init))
+            if on { set.insert(id) } else { set.remove(id) }
+            keepAwakeChosen = set.sorted().joined(separator: "\n")
+            store.updateKeepAwake()
+        }
+    }
 
     private var keepAwakeNote: String {
-        let base = L("Vigie relit un petit fichier caché (.vigie-keepawake) sur chaque volume d'un disque dur, tant que le clavier ou la souris ont servi dans les 10 dernières minutes. Les SSD ne sont pas concernés.")
-        guard keepAwake else { return base }
-        let n = Prefs.demo ? 2 : store.keepAwakeTargets.count
-        return base + " " + L("Volumes tenus éveillés : %d.", n)
+        L("Vigie relit un petit fichier caché (.vigie-keepawake) sur les disques cochés, tant que le clavier ou la souris ont servi dans les 10 dernières minutes. Un volume RAID se coche en entier : la lecture atteint tous ses disques.")
     }
 
     private var softraidInstalled: Bool { Prefs.demo || RaidReader.tool != nil }
@@ -238,7 +277,7 @@ struct SettingsView: View {
                 }
 
             Section {
-                Toggle(L("Empêcher la mise en veille des disques durs quand j'utilise le Mac"), isOn: $keepAwake)
+                Toggle(L("Empêcher la mise en veille de certains disques quand j'utilise le Mac"), isOn: $keepAwake)
                     .onChange(of: keepAwake) { store.updateKeepAwake() }
                 if keepAwake {
                     Picker(L("Solliciter les disques"), selection: $keepAwakeSeconds) {
@@ -248,6 +287,24 @@ struct SettingsView: View {
                         Text(L("toutes les 5 minutes")).tag(300)
                     }
                     .onChange(of: keepAwakeSeconds) { store.updateKeepAwake() }
+                    let choices = store.keepAwakeChoices
+                    if choices.isEmpty {
+                        Text(L("Aucun disque avec un volume monté."))
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(choices) { c in
+                        Toggle(isOn: chosen(c.id)) {
+                            VStack(alignment: .leading, spacing: z(1)) {
+                                Text(c.title)
+                                Text(c.detail)
+                                    .font(z.font(11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                    }
                 }
             } footer: {
                 Text(keepAwakeNote)

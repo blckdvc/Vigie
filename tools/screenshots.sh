@@ -31,5 +31,5 @@ shot raid-softraid $'\tVigie$' -selectedDrive raid:DEMO0000RAID0001 -detailTab s
 shot unavailable $'\tVigie$'    -selectedDrive demo5
 shot empty       $'\tVigie$'    -demoStage empty
 shot zoom        $'\tVigie$'    -selectedDrive demo2 -detailTab attributes -zoom 1.3
-shot settings    'Settings'     -selectedDrive demo1 -showSettings YES
+shot settings    'Settings'     -selectedDrive demo1 -showSettings YES -keepAwake YES -keepAwakeChosen raid:DEMO0000RAID0001
 shot about       'About'        -selectedDrive demo1 -showAbout YES
