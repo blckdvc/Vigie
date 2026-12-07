@@ -319,6 +319,10 @@ struct SettingsView: View {
                 Text(L("toutes les 30 minutes")).tag(30)
                 Text(L("toutes les heures")).tag(60)
                 Text(L("toutes les 6 heures")).tag(360)
+                Text(L("toutes les 12 heures")).tag(720)
+                Text(L("une fois par jour")).tag(1440)
+                Text(L("tous les 2 jours")).tag(2880)
+                Text(L("une fois par semaine")).tag(10080)
                 Text(L("à la demande seulement")).tag(0)
             }
             .onChange(of: minutes) { store.schedule() }
