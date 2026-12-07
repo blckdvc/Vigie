@@ -79,6 +79,10 @@
 "toutes les 30 minutes" = "every 30 minutes";
 "toutes les heures" = "every hour";
 "toutes les 6 heures" = "every 6 hours";
+"toutes les 12 heures" = "every 12 hours";
+"une fois par jour" = "once a day";
+"tous les 2 jours" = "every 2 days";
+"une fois par semaine" = "once a week";
 "à la demande seulement" = "on demand only";
 "À propos de Vigie" = "About Vigie";
 "État : %@ → %@" = "Status: %@ → %@";
