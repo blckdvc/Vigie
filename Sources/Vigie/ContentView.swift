@@ -12,6 +12,8 @@ struct ContentView: View {
     @AppStorage("expandedDrives") private var expandedList = ""
     /// What the sidebar lists first: "drives", or "volumes" with the drives behind each.
     @AppStorage("sidebarMode") private var mode = "drives"
+    /// Width of the sidebar at zoom 1, set by dragging its right edge.
+    @AppStorage("sidebarWidth") private var sidebarWidth = 280.0
 
     private var expanded: Set<String> { Set(expandedList.split(separator: ",").map(String.init)) }
 
@@ -34,8 +36,8 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: z(280))
-            Divider()
+            sidebar.frame(width: z(sidebarWidth))
+            SidebarResizer(width: $sidebarWidth, zoom: zoom)
             Group {
                 if let r = currentRaid {
                     RaidDetail(raid: r, drives: store.drives, events: store.events.filter { $0.driveID == r.key }, log: store.raidLog,
@@ -521,4 +523,37 @@ struct WindowAccessor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// The line between the sidebar and the detail, which can be dragged to resize
+/// the sidebar. Double-click puts back the default width.
+struct SidebarResizer: View {
+    @Binding var width: Double
+    let zoom: Double
+    static let range = 220.0...640.0
+    static let standard = 280.0
+    @State private var start: Double?
+
+    var body: some View {
+        Divider()
+            .overlay(
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { value in
+                                let base = start ?? width
+                                if start == nil { start = width }
+                                let w = base + value.translation.width / zoom
+                                width = min(max(w, Self.range.lowerBound), Self.range.upperBound)
+                            }
+                            .onEnded { _ in start = nil }
+                    )
+                    .onTapGesture(count: 2) { width = Self.standard }
+            )
+    }
 }
