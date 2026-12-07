@@ -10,6 +10,8 @@ struct ContentView: View {
     @AppStorage("detailTab") private var tab = "attributes"
     /// Identifiers of the drives whose partitions are shown, separated by commas.
     @AppStorage("expandedDrives") private var expandedList = ""
+    /// What the sidebar lists first: "drives", or "volumes" with the drives behind each.
+    @AppStorage("sidebarMode") private var mode = "drives"
 
     private var expanded: Set<String> { Set(expandedList.split(separator: ",").map(String.init)) }
 
@@ -112,56 +114,106 @@ struct ContentView: View {
 
     // MARK: Sidebar
 
+    /// Drives first: RAID volumes, then every drive with its partitions.
+    @ViewBuilder private var driveList: some View {
+        if !store.raids.isEmpty {
+            sectionTitle(L("Volumes RAID"), first: true)
+            ForEach(store.raids) { r in
+                let open = expanded.contains(r.key)
+                RaidRow(raid: r, selected: r.key == selected, expanded: open, z: z) { toggle(r.key) }
+                    .contentShape(Rectangle())
+                    .onTapGesture { selected = r.key }
+                if open {
+                    ForEach(r.partitions, id: \.self) { p in
+                        PartitionRow(partition: p, z: z)
+                    }
+                }
+            }
+        }
+        if !store.drives.isEmpty {
+            sectionTitle(L("Disques"), first: store.raids.isEmpty)
+        }
+        ForEach(store.drives) { d in
+            let open = expanded.contains(d.id)
+            DriveRow(drive: d, selected: d.id == current?.id, expanded: open, z: z) { toggle(d.id) }
+                .contentShape(Rectangle())
+                .onTapGesture { selected = d.id }
+            if open {
+                ForEach(d.partitions, id: \.self) { p in
+                    PartitionRow(partition: p, z: z)
+                }
+                if d.partitions.isEmpty {
+                    Text(L("Aucune partition"))
+                        .font(z.font(11))
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, z(52))
+                }
+            }
+        }
+    }
+
+    /// Volumes first: every mounted volume with the drives it lives on, then
+    /// the drives that hold no mounted volume.
+    @ViewBuilder private var volumeList: some View {
+        let volumes = store.volumes
+        if !volumes.isEmpty {
+            sectionTitle(L("Volumes logiques"), first: true)
+        }
+        ForEach(volumes) { v in
+            VolumeRow(volume: v, selected: v.raidKey != nil && v.raidKey == selected, z: z)
+                .contentShape(Rectangle())
+                .onTapGesture { if let key = v.raidKey ?? v.driveIDs.first { selected = key } }
+            ForEach(v.driveIDs, id: \.self) { id in
+                if let d = store.drives.first(where: { $0.id == id }) {
+                    VolumeDriveRow(drive: d, selected: d.id == current?.id, z: z)
+                        .contentShape(Rectangle())
+                        .onTapGesture { selected = d.id }
+                }
+            }
+        }
+        let used = Set(volumes.flatMap(\.driveIDs))
+        let others = store.drives.filter { !used.contains($0.id) }
+        if !others.isEmpty {
+            sectionTitle(L("Disques sans volume monté"), first: volumes.isEmpty)
+            ForEach(others) { d in
+                VolumeDriveRow(drive: d, selected: d.id == current?.id, z: z)
+                    .contentShape(Rectangle())
+                    .onTapGesture { selected = d.id }
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String, first: Bool) -> some View {
+        Text(title)
+            .font(z.font(11, .semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, z(8))
+            .padding(.top, first ? z(2) : z(10))
+            .padding(.bottom, z(2))
+    }
+
     private var sidebar: some View {
         VStack(spacing: 0) {
+            if !store.drives.isEmpty {
+                Picker("", selection: $mode) {
+                    Text(L("Disques")).tag("drives")
+                    Text(L("Volumes")).tag("volumes")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(zoom > 1.25 ? .regular : .small)
+                .help(L("Lister les disques, ou les volumes logiques avec les disques qui les portent"))
+                .padding(.horizontal, z(10))
+                .padding(.top, z(8))
+            }
             ScrollView {
                 VStack(spacing: z(2)) {
-                    if !store.raids.isEmpty {
-                        Text(L("Volumes RAID"))
-                            .font(z.font(11, .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, z(8))
-                            .padding(.top, z(2))
-                            .padding(.bottom, z(2))
-                        ForEach(store.raids) { r in
-                            let open = expanded.contains(r.key)
-                            RaidRow(raid: r, selected: r.key == selected, expanded: open, z: z) { toggle(r.key) }
-                                .contentShape(Rectangle())
-                                .onTapGesture { selected = r.key }
-                            if open {
-                                ForEach(r.partitions, id: \.self) { p in
-                                    PartitionRow(partition: p, z: z)
-                                }
-                            }
-                        }
-                    }
-                    if !store.drives.isEmpty {
-                        Text(L("Disques"))
-                            .font(z.font(11, .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, z(8))
-                            .padding(.top, store.raids.isEmpty ? z(2) : z(10))
-                            .padding(.bottom, z(2))
-                    }
-                    ForEach(store.drives) { d in
-                        let open = expanded.contains(d.id)
-                        DriveRow(drive: d, selected: d.id == current?.id, expanded: open, z: z) { toggle(d.id) }
-                            .contentShape(Rectangle())
-                            .onTapGesture { selected = d.id }
-                        if open {
-                            ForEach(d.partitions, id: \.self) { p in
-                                PartitionRow(partition: p, z: z)
-                            }
-                            if d.partitions.isEmpty {
-                                Text(L("Aucune partition"))
-                                    .font(z.font(11))
-                                    .foregroundStyle(.tertiary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.leading, z(52))
-                            }
-                        }
+                    if mode == "volumes" {
+                        volumeList
+                    } else {
+                        driveList
                     }
                 }
                 .padding(z(8))

@@ -41,7 +41,8 @@ final class Store: ObservableObject {
 
     /// False when the last reading was a background one, without SoftRAID's details.
     private(set) var lastFull = true
-    private var mountPaths: [String: String] = [:]
+    /// The mount table of the last reading, by BSD name of the device.
+    private(set) var mounts: [String: SmartReader.Mount] = [:]
     private var baselines: [String: Baseline] = [:]
     private var timer: Timer?
     private var pending: DispatchWorkItem?
@@ -52,6 +53,11 @@ final class Store: ObservableObject {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("journal.json")
     }()
+
+    /// Every mounted volume with the physical drives it lives on.
+    var volumes: [LogicalVolume] {
+        LogicalVolume.build(drives: drives, raids: raids, mounts: Prefs.demo ? DemoData.mounts : mounts)
+    }
 
     /// Worst state among the disks and RAID volumes that report one.
     var worst: Health {
@@ -96,7 +102,7 @@ final class Store: ObservableObject {
             let raidTask = Task.detached(priority: .utility) { RaidReader.readAll(full: full) }
             let read = SmartReader.readAll()
             let (volumes, log) = await raidTask.value
-            let paths = SmartReader.mountPaths()
+            let table = SmartReader.mountTable()
             let elapsed = Date().timeIntervalSince(start)
             await MainActor.run {
                 self.lastDuration = elapsed
@@ -107,7 +113,7 @@ final class Store: ObservableObject {
                 self.lastFull = full
                 self.lastRefresh = Date()
                 self.refreshing = false
-                self.mountPaths = paths
+                self.mounts = table
                 self.updateKeepAwake()
                 self.compare(read, resolved)
             }
@@ -132,7 +138,7 @@ final class Store: ObservableObject {
     }
 
     var keepAwakeChoices: [KeepAwakeChoice] {
-        func path(_ bsd: String) -> String? { Prefs.demo ? "/Volumes/" + bsd : mountPaths[bsd] }
+        func path(_ bsd: String) -> String? { Prefs.demo ? "/Volumes/" + bsd : mounts[bsd]?.path }
         var out: [KeepAwakeChoice] = []
         var memberDisks: Set<String> = []
         for r in raids {

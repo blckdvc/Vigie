@@ -21,7 +21,7 @@ Free and open-source 🙂 — if you feel like it, buy me a few tokens:
 
 [![Buy me tokens](docs/buy-me-tokens.png)](https://paypal.me/lbenh)
 
-**Contents:** [Drive health](#drive-health) · [Partitions and volumes](#partitions-and-volumes) · [RAID volumes](#raid-volumes) · [SMART attributes](#smart-attributes) · [Log and notifications](#log-and-notifications) · [Keeping drives awake](#keeping-drives-awake) · [Menu bar](#menu-bar) · [Zoom](#zoom) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Installation](#installation) · [Building](#building) · [Releasing](#releasing) · [Known limits](#known-limits) · [Project layout](#project-layout)
+**Contents:** [Drive health](#drive-health) · [Partitions and volumes](#partitions-and-volumes) · [Volumes view](#volumes-view) · [RAID volumes](#raid-volumes) · [SMART attributes](#smart-attributes) · [Log and notifications](#log-and-notifications) · [Keeping drives awake](#keeping-drives-awake) · [Menu bar](#menu-bar) · [Zoom](#zoom) · [Settings](#settings) · [Keyboard shortcuts](#keyboard-shortcuts) · [macOS integration](#macos-integration) · [Installation](#installation) · [Building](#building) · [Releasing](#releasing) · [Known limits](#known-limits) · [Project layout](#project-layout)
 
 ## Drive health
 
@@ -53,6 +53,15 @@ When no drive is found, the window says so:
 - Unfolded drives are remembered.
 
 ![Vigie — two drives unfolded, showing their partitions and volumes](docs/screenshot-tree.png)
+
+## Volumes view
+
+- The switch at the top of the sidebar turns the list around: **Drives** lists the drives and what they hold, **Volumes** lists the mounted volumes first, each followed by the physical drives it lives on (⌘1 and ⌘2 from the View menu).
+- Each volume shows its format, its size, its free space and the worst verdict of its drives: a RAID volume or an APFS container spread over several drives (Fusion Drive) lists every drive behind it, so a volume at risk is seen at once.
+- Drives that hold no mounted volume are listed after the volumes, so none goes missing.
+- Clicking a drive opens it; clicking a RAID volume opens the volume. The choice is remembered.
+
+![Vigie — the volumes view, each volume followed by the drives behind it](docs/screenshot-volumes.png)
 
 ## RAID volumes
 
@@ -130,6 +139,8 @@ The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row he
 | Shortcut | Action |
 | --- | --- |
 | ⌘R | Read every drive now |
+| ⌘1 | List the drives first |
+| ⌘2 | List the volumes first, with the drives behind each |
 | ⌘+ | Zoom in |
 | ⌘- | Zoom out |
 | ⌘0 | Actual size |
@@ -162,7 +173,7 @@ open build/Vigie.app
 
 - Requires the Xcode command line tools. `build.sh` compiles for arm64 with Swift Package Manager, assembles `build/Vigie.app`, embeds Sparkle (thinned to arm64) and signs everything.
 - The signing identity is read from the `IDENTITE` environment variable, else from the first line of a local `.identite` file (ignored by git), else the app gets an ad hoc signature.
-- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-detailTab journal` or `softraid`, `-expandedDrives demo1,demo3`, `-demoStage empty` or `degraded`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
+- Demonstration mode, with invented drives and nothing read from or written to the machine: `build/Vigie.app/Contents/MacOS/Vigie -demoData YES` (add `-selectedDrive demo3`, `-sidebarMode volumes`, `-detailTab journal` or `softraid`, `-expandedDrives demo1,demo3`, `-demoStage empty` or `degraded`, `-showAbout YES`, `-showSettings YES` or `-zoom 1.3` to choose what is shown).
 - `tools/screenshots.sh` retakes every screenshot of this page from the demonstration mode; `tools/make-icon.sh` redraws the icon.
 
 ## Releasing
@@ -192,6 +203,7 @@ Sets the version, builds, zips the app, signs the archive with the Sparkle key f
 | `Sources/CSMART/` | C module: opens IOKit's NVMe and ATA SMART plug-in interfaces and returns the raw pages |
 | `Sources/Vigie/SmartReader.swift` | Finds physical drives, partitions and RAID volumes in the I/O Registry, reads and parses the drives in parallel |
 | `Sources/Vigie/HealthRules.swift` | Attribute names, verdict, health percentage, reasons |
+| `Sources/Vigie/Volumes.swift` | Mounted volumes paired with the drives they live on, for the volumes view |
 | `Sources/Vigie/Raid.swift` | SoftRAID volumes: state, optional details from `softraidtool`, views |
 | `Sources/Vigie/KeepAwake.swift` | Periodic uncached reads that keep hard drives from spinning down |
 | `Sources/Vigie/Mailer.swift` | E-mail alerts through SMTP, password in the keychain |
