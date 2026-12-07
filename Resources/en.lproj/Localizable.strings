@@ -250,3 +250,6 @@
 "Envoyé par Vigie." = "Sent by Vigie.";
 "Serveur, expéditeur et destinataire sont nécessaires." = "Server, sender and recipient are required.";
 "Impossible de préparer le message." = "Could not prepare the message.";
+"Réglages…" = "Settings…";
+"Masquer l'icône du Dock" = "Hide the Dock icon";
+"Vigie reste alors dans la barre de menus seulement : ses réglages et sa fenêtre s'ouvrent depuis son menu, et il n'apparaît plus dans le sélecteur d'apps (⌘⇥)." = "Vigie then stays in the menu bar only: its settings and window open from its menu, and it no longer shows in the app switcher (⌘⇥).";

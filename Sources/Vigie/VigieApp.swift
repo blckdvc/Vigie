@@ -103,9 +103,30 @@ struct MainContent: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static let openMain = Notification.Name("VigieOpenMain")
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before the first window, so that the Dock icon never shows up.
+        if !Prefs.demo && UserDefaults.standard.bool(forKey: "hideDockIcon") { DockIcon.set(hidden: true) }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { NotificationCenter.default.post(name: Self.openMain, object: nil) }
         return flag
+    }
+}
+
+/// The app's icon in the Dock. Hidden, Vigie lives in the menu bar only:
+/// no Dock icon, no app switcher entry and no menus at the top of the
+/// screen, but its windows still open and take the focus.
+enum DockIcon {
+    static func set(hidden: Bool) {
+        NSApp.setActivationPolicy(hidden ? .accessory : .regular)
+    }
+
+    /// Applies the setting while the app runs, and brings its windows back
+    /// to the front: changing the policy leaves the app inactive.
+    static func change(hidden: Bool) {
+        set(hidden: hidden)
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
     }
 }
 
@@ -176,6 +197,7 @@ struct MenuBarLabel: View {
 struct MenuBarContent: View {
     @EnvironmentObject var store: Store
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @AppStorage("selectedDrive") private var selected = ""
 
     var body: some View {
@@ -202,6 +224,13 @@ struct MenuBarContent: View {
         Divider()
         Button(L("Ouvrir Vigie")) { open() }
         Button(L("Actualiser maintenant")) { store.refresh() }
+        // Without a Dock icon, the app's own menu is not on screen: this is
+        // the way to the settings.
+        Button(L("Réglages…")) {
+            openSettings()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut(",")
         Divider()
         AboutButton()
         Button(L("Rechercher les mises à jour…")) { Updater.shared.check() }
@@ -231,6 +260,7 @@ struct SettingsView: View {
     @State private var confirmClear = false
     @AppStorage("useSoftRAID") private var useSoftRAID = true
     @AppStorage("startInMenuBar") private var startInMenuBar = false
+    @AppStorage("hideDockIcon") private var hideDockIcon = false
     @AppStorage("keepAwake") private var keepAwake = false
     @AppStorage("keepAwakeSeconds") private var keepAwakeSeconds = 60
     @AppStorage("keepAwakeChosen") private var keepAwakeChosen = ""
@@ -377,6 +407,18 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onDisappear { if !Prefs.demo && mailAlerts { Mailer.password = mailPassword } }
+
+            Section {
+                Toggle(L("Masquer l'icône du Dock"), isOn: $hideDockIcon)
+                    .onChange(of: hideDockIcon) { if !Prefs.demo { DockIcon.change(hidden: hideDockIcon) } }
+            } footer: {
+                Text(L("Vigie reste alors dans la barre de menus seulement : ses réglages et sa fenêtre s'ouvrent depuis son menu, et il n'apparaît plus dans le sélecteur d'apps (⌘⇥)."))
+                    .font(z.font(11))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if #available(macOS 15, *) {
                 Section {

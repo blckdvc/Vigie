@@ -103,7 +103,7 @@ Some hard drives, NAS models above all, park themselves after a few idle minutes
 ## Menu bar
 
 - Vigie stays in the menu bar when its window is closed. The icon is the app's glyph with a small dot that sums up the state of all the drives: green when every drive is fine, orange when one needs attention, red when one is failing.
-- The menu lists each drive with its status and temperature (choosing one opens it in the window), then Open Vigie, Refresh Now, About, Check for Updates and Quit.
+- The menu lists each drive with its status and temperature (choosing one opens it in the window), then Open Vigie, Refresh Now, Settings, About, Check for Updates and Quit.
 
 ## Zoom
 
@@ -117,6 +117,7 @@ The whole interface scales from 70 % to 200 % in 10 % steps: text, icons, row he
 - Notifications on or off, with a test button.
 - E-mail alerts: server, encryption, port, user name, password, sender, recipients.
 - Keep chosen drives from sleeping while the Mac is in use: which drives, and how often to read from them.
+- Hide the Dock icon: Vigie then lives in the menu bar only, and leaves the app switcher (⌘⇥) and the menus at the top of the screen.
 - Start in the menu bar, without opening the window (macOS 15 and later): the app then uses about 30 MB instead of 50 until the window is first opened.
 - Complete RAID volumes with SoftRAID, when it is installed.
 - Open Vigie at login.
