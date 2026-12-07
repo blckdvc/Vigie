@@ -14,6 +14,15 @@ struct ContentView: View {
     @AppStorage("sidebarMode") private var mode = "drives"
     /// Width of the sidebar at zoom 1, set by dragging its right edge.
     @AppStorage("sidebarWidth") private var sidebarWidth = 280.0
+    /// Width of the window's content, so the sidebar never leaves the detail too narrow.
+    @State private var totalWidth = 0.0
+
+    /// Widest the sidebar may be at zoom 1 in a window this wide.
+    private var sidebarLimit: Double {
+        totalWidth > 0 ? max(SidebarResizer.range.lowerBound, totalWidth / zoom - 480) : SidebarResizer.range.upperBound
+    }
+    /// Width the sidebar is drawn at: the chosen one, narrowed while the window is too small for it.
+    private var shownSidebarWidth: Double { min(sidebarWidth, sidebarLimit) }
 
     private var expanded: Set<String> { Set(expandedList.split(separator: ",").map(String.init)) }
 
@@ -36,8 +45,8 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: z(sidebarWidth))
-            SidebarResizer(width: $sidebarWidth, zoom: zoom)
+            sidebar.frame(width: z(shownSidebarWidth))
+            SidebarResizer(width: $sidebarWidth, shown: shownSidebarWidth, limit: sidebarLimit, zoom: zoom).zIndex(1)
             Group {
                 if let r = currentRaid {
                     RaidDetail(raid: r, drives: store.drives, events: store.events.filter { $0.driveID == r.key }, log: store.raidLog,
@@ -50,6 +59,11 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { totalWidth = g.size.width }
+                .onChange(of: g.size.width) { _, w in totalWidth = w }
+        })
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -529,10 +543,15 @@ struct WindowAccessor: NSViewRepresentable {
 /// the sidebar. Double-click puts back the default width.
 struct SidebarResizer: View {
     @Binding var width: Double
+    /// Width the sidebar is drawn at, and the widest the window allows.
+    let shown: Double
+    let limit: Double
     let zoom: Double
     static let range = 220.0...640.0
     static let standard = 280.0
     @State private var start: Double?
+    @State private var hovering = false
+    @State private var cursorShown = false
 
     var body: some View {
         Divider()
@@ -541,19 +560,41 @@ struct SidebarResizer: View {
                     .frame(width: 9)
                     .contentShape(Rectangle())
                     .onHover { inside in
-                        if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                        hovering = inside
+                        updateCursor()
                     }
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .global)
                             .onChanged { value in
-                                let base = start ?? width
-                                if start == nil { start = width }
-                                let w = base + value.translation.width / zoom
-                                width = min(max(w, Self.range.lowerBound), Self.range.upperBound)
+                                if start == nil { start = shown; updateCursor() }
+                                let w = (start ?? shown) + value.translation.width / zoom
+                                width = min(max(w, Self.range.lowerBound), min(Self.range.upperBound, limit))
                             }
-                            .onEnded { _ in start = nil }
+                            .onEnded { _ in
+                                start = nil
+                                updateCursor()
+                            }
                     )
                     .onTapGesture(count: 2) { width = Self.standard }
             )
+            .onDisappear {
+                hovering = false
+                start = nil
+                updateCursor()
+            }
+    }
+
+    /// Shows the resize cursor while the pointer is over the edge or a drag is
+    /// going on (the pointer can leave the thin edge mid-drag), with exactly one
+    /// push for each pop so the cursor never stays stuck.
+    private func updateCursor() {
+        let wanted = hovering || start != nil
+        if wanted && !cursorShown {
+            NSCursor.resizeLeftRight.push()
+            cursorShown = true
+        } else if !wanted && cursorShown {
+            NSCursor.pop()
+            cursorShown = false
+        }
     }
 }
