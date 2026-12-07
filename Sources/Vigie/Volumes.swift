@@ -156,11 +156,11 @@ struct VolumeDriveRow: View {
                     .font(z.font(12, .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text([drive.bsdName, drive.typeLabel, Fmt.capacity(drive.capacity)].joined(separator: " · "))
+                Text([drive.bsdName, Fmt.capacity(drive.capacity), drive.typeLabel].joined(separator: " · "))
                     .font(z.mono(10))
                     .foregroundStyle(selected ? .white.opacity(0.85) : .secondary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
             }
             Spacer(minLength: 0)
             Image(systemName: drive.health.symbol)
