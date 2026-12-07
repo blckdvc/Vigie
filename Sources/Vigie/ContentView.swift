@@ -12,6 +12,17 @@ struct ContentView: View {
     @AppStorage("expandedDrives") private var expandedList = ""
     /// What the sidebar lists first: "drives", or "volumes" with the drives behind each.
     @AppStorage("sidebarMode") private var mode = "drives"
+    /// Width of the sidebar at zoom 1, set by dragging its right edge.
+    @AppStorage("sidebarWidth") private var sidebarWidth = 280.0
+    /// Width of the window's content, so the sidebar never leaves the detail too narrow.
+    @State private var totalWidth = 0.0
+
+    /// Widest the sidebar may be at zoom 1 in a window this wide.
+    private var sidebarLimit: Double {
+        totalWidth > 0 ? max(SidebarResizer.range.lowerBound, totalWidth / zoom - 480) : SidebarResizer.range.upperBound
+    }
+    /// Width the sidebar is drawn at: the chosen one, narrowed while the window is too small for it.
+    private var shownSidebarWidth: Double { min(sidebarWidth, sidebarLimit) }
 
     private var expanded: Set<String> { Set(expandedList.split(separator: ",").map(String.init)) }
 
@@ -34,8 +45,8 @@ struct ContentView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: z(280))
-            Divider()
+            sidebar.frame(width: z(shownSidebarWidth))
+            SidebarResizer(width: $sidebarWidth, shown: shownSidebarWidth, limit: sidebarLimit, zoom: zoom).zIndex(1)
             Group {
                 if let r = currentRaid {
                     RaidDetail(raid: r, drives: store.drives, events: store.events.filter { $0.driveID == r.key }, log: store.raidLog,
@@ -48,6 +59,11 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { totalWidth = g.size.width }
+                .onChange(of: g.size.width) { _, w in totalWidth = w }
+        })
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -521,4 +537,64 @@ struct WindowAccessor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// The line between the sidebar and the detail, which can be dragged to resize
+/// the sidebar. Double-click puts back the default width.
+struct SidebarResizer: View {
+    @Binding var width: Double
+    /// Width the sidebar is drawn at, and the widest the window allows.
+    let shown: Double
+    let limit: Double
+    let zoom: Double
+    static let range = 220.0...640.0
+    static let standard = 280.0
+    @State private var start: Double?
+    @State private var hovering = false
+    @State private var cursorShown = false
+
+    var body: some View {
+        Divider()
+            .overlay(
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        hovering = inside
+                        updateCursor()
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { value in
+                                if start == nil { start = shown; updateCursor() }
+                                let w = (start ?? shown) + value.translation.width / zoom
+                                width = min(max(w, Self.range.lowerBound), min(Self.range.upperBound, limit))
+                            }
+                            .onEnded { _ in
+                                start = nil
+                                updateCursor()
+                            }
+                    )
+                    .onTapGesture(count: 2) { width = Self.standard }
+            )
+            .onDisappear {
+                hovering = false
+                start = nil
+                updateCursor()
+            }
+    }
+
+    /// Shows the resize cursor while the pointer is over the edge or a drag is
+    /// going on (the pointer can leave the thin edge mid-drag), with exactly one
+    /// push for each pop so the cursor never stays stuck.
+    private func updateCursor() {
+        let wanted = hovering || start != nil
+        if wanted && !cursorShown {
+            NSCursor.resizeLeftRight.push()
+            cursorShown = true
+        } else if !wanted && cursorShown {
+            NSCursor.pop()
+            cursorShown = false
+        }
+    }
 }

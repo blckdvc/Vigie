@@ -57,6 +57,7 @@ When no drive is found, the window says so:
 ## Volumes view
 
 - The switch at the top of the sidebar turns the list around: **Drives** lists the drives and what they hold, **Volumes** lists the mounted volumes first, each followed by the physical drives it lives on (⌘1 and ⌘2 from the View menu).
+- The sidebar can be widened or narrowed by dragging its right edge, so that long names are no longer cut; the width is kept between launches, and a double-click on the edge puts back the default width.
 - Each volume shows its format, its size, its free space and the worst verdict of its drives: a RAID volume or an APFS container spread over several drives (Fusion Drive) lists every drive behind it, so a volume at risk is seen at once.
 - Drives that hold no mounted volume are listed after the volumes, so none goes missing.
 - Clicking a drive opens it; clicking a RAID volume opens the volume. The choice is remembered.
